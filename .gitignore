@@ -1,0 +1,52 @@
+.env
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+backend/instance/
+*.db
+node_modules/
+frontend/dist/
+.DS_Store
+*.log
+.idea/
+.vscode/
+.cursor/
+npm-debug.log*
+.local-tools/
+# Bundled Node.js installation files
+/node-v20.18.3-darwin-x64/
+/node-v20.18.3-darwin-x64.tar.gz
+# Local secrets and environment files
+.env
+.env.*
+!.env.example
+
+# Databases and backups
+*.db
+*.db-*
+*.sqlite
+*.sqlite3
+*.backup
+*.bak
+*.py.bak
+
+# Python-generated files
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+
+# Node dependencies and build output
+node_modules/
+frontend/dist/
+
+# Local tooling and operating-system files
+.local-tools/
+.DS_Store
+.cursor/
+.idea/
+.vscode/

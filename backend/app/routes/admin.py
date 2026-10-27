@@ -1,0 +1,579 @@
+from datetime import datetime, time
+
+from pathlib import Path
+
+from flask import Blueprint, g, jsonify, request, send_file
+from sqlalchemy import or_
+
+from app.auth import roles_required
+from app.cache import cache_get, cache_set
+from app.models import (
+    Booking,
+    Course,
+    ExamAssignment,
+    ExamSlot,
+    Examination,
+    Evaluation,
+    ExportJob,
+    Rubric,
+    User,
+    db,
+)
+from app.services.booking_service import move_booking_to_slot
+from app.services.export_service import ALLOWED_EXPORT_TYPES, create_export_job, resolve_export_path
+from app.services.rules import EXAM_STATUSES, EXAM_TYPES, parse_datetime, required_fields
+from config import Config
+
+admin_bp = Blueprint("admin", __name__)
+
+
+def parse_date(value):
+    if not value:
+        return None
+    return datetime.strptime(value, "%Y-%m-%d").date()
+
+
+def parse_time(value):
+    if not value:
+        return None
+    parts = value.split(":")
+    return time(int(parts[0]), int(parts[1]))
+
+
+@admin_bp.get("/dashboard")
+@roles_required("admin")
+def dashboard():
+    cached = cache_get("emp:admin:dashboard")
+    if cached is not None:
+        cached["from_cache"] = True
+        return jsonify(cached)
+    exam_type_counts = {}
+    for exam in Examination.query.all():
+        exam_type_counts[exam.exam_type] = exam_type_counts.get(exam.exam_type, 0) + 1
+    status_counts = {}
+    for exam in Examination.query.all():
+        status_counts[exam.status] = status_counts.get(exam.status, 0) + 1
+    payload = {
+        "totals": {
+            "courses": Course.query.count(),
+            "examinations": Examination.query.count(),
+            "students": User.query.filter_by(role="student").count(),
+            "examiners": User.query.filter_by(role="examiner").count(),
+            "slots": ExamSlot.query.count(),
+            "bookings": Booking.query.filter(Booking.status != "cancelled").count(),
+        },
+        "exam_type_counts": exam_type_counts,
+        "exam_status_counts": status_counts,
+        "from_cache": False,
+    }
+    cache_set("emp:admin:dashboard", payload)
+    return jsonify(payload)
+
+
+@admin_bp.get("/courses")
+@roles_required("admin")
+def list_courses():
+    courses = Course.query.order_by(Course.code).all()
+    return jsonify({"courses": [c.to_dict() for c in courses]})
+
+
+@admin_bp.post("/courses")
+@roles_required("admin")
+def create_course():
+    payload = request.get_json(silent=True) or {}
+    missing = required_fields(payload, ["code", "name"])
+    if missing:
+        return jsonify({"error": f"Missing fields: {', '.join(missing)}"}), 400
+    code = payload["code"].strip().upper()
+    if Course.query.filter_by(code=code).first():
+        return jsonify({"error": "Course code already exists."}), 400
+    course = Course(
+        code=code,
+        name=payload["name"].strip(),
+        description=str(payload.get("description") or "").strip(),
+        status=payload.get("status") or "active",
+    )
+    db.session.add(course)
+    db.session.commit()
+    return jsonify({"message": "Course created.", "course": course.to_dict()}), 201
+
+
+@admin_bp.put("/courses/<int:course_id>")
+@roles_required("admin")
+def update_course(course_id):
+    course = Course.query.get_or_404(course_id)
+    payload = request.get_json(silent=True) or {}
+    if payload.get("code"):
+        code = payload["code"].strip().upper()
+        existing = Course.query.filter(Course.code == code, Course.id != course.id).first()
+        if existing:
+            return jsonify({"error": "Course code already exists."}), 400
+        course.code = code
+    if payload.get("name"):
+        course.name = payload["name"].strip()
+    if "description" in payload:
+        course.description = str(payload["description"]).strip()
+    if payload.get("status"):
+        course.status = payload["status"]
+    db.session.commit()
+    return jsonify({"message": "Course updated.", "course": course.to_dict()})
+
+
+@admin_bp.delete("/courses/<int:course_id>")
+@roles_required("admin")
+def delete_course(course_id):
+    course = Course.query.get_or_404(course_id)
+    if course.examinations:
+        return jsonify({"error": "Cannot delete a course that still has examinations."}), 400
+    db.session.delete(course)
+    db.session.commit()
+    return jsonify({"message": "Course deleted."})
+
+
+@admin_bp.get("/examinations")
+@roles_required("admin")
+def list_exams():
+    exams = Examination.query.order_by(Examination.id.desc()).all()
+    return jsonify({"examinations": [e.to_dict() for e in exams]})
+
+
+@admin_bp.post("/examinations")
+@roles_required("admin")
+def create_exam():
+    payload = request.get_json(silent=True) or {}
+    missing = required_fields(payload, ["course_id", "name", "exam_type", "duration_minutes", "max_marks"])
+    if missing:
+        return jsonify({"error": f"Missing fields: {', '.join(missing)}"}), 400
+    if payload["exam_type"] not in EXAM_TYPES:
+        return jsonify({"error": f"exam_type must be one of: {', '.join(EXAM_TYPES)}"}), 400
+    course = Course.query.get(payload["course_id"])
+    if not course:
+        return jsonify({"error": "Course not found."}), 404
+    try:
+        duration = int(payload["duration_minutes"])
+        max_marks = int(payload["max_marks"])
+    except (TypeError, ValueError):
+        return jsonify({"error": "duration_minutes and max_marks must be integers."}), 400
+    if duration < 1 or max_marks < 1:
+        return jsonify({"error": "duration_minutes and max_marks must be at least 1."}), 400
+    exam = Examination(
+        course_id=course.id,
+        name=payload["name"].strip(),
+        exam_type=payload["exam_type"],
+        duration_minutes=duration,
+        max_marks=max_marks,
+        slot_creation_start=parse_datetime(payload.get("slot_creation_start")),
+        slot_creation_end=parse_datetime(payload.get("slot_creation_end")),
+        booking_start=parse_datetime(payload.get("booking_start")),
+        booking_end=parse_datetime(payload.get("booking_end")),
+        instructions=str(payload.get("instructions") or "").strip(),
+        status=payload.get("status") or "draft",
+    )
+    if exam.status not in EXAM_STATUSES:
+        return jsonify({"error": "Invalid examination status."}), 400
+    db.session.add(exam)
+    db.session.commit()
+    return jsonify({"message": "Examination created.", "examination": exam.to_dict()}), 201
+
+
+@admin_bp.put("/examinations/<int:exam_id>")
+@roles_required("admin")
+def update_exam(exam_id):
+    exam = Examination.query.get_or_404(exam_id)
+    payload = request.get_json(silent=True) or {}
+    if payload.get("name"):
+        exam.name = payload["name"].strip()
+    if payload.get("exam_type"):
+        if payload["exam_type"] not in EXAM_TYPES:
+            return jsonify({"error": "Invalid exam type."}), 400
+        exam.exam_type = payload["exam_type"]
+    if payload.get("duration_minutes") is not None:
+        duration = int(payload["duration_minutes"])
+        if duration < 1:
+            return jsonify({"error": "duration_minutes must be at least 1."}), 400
+        exam.duration_minutes = duration
+    if payload.get("max_marks") is not None:
+        max_marks = int(payload["max_marks"])
+        if max_marks < 1:
+            return jsonify({"error": "max_marks must be at least 1."}), 400
+        exam.max_marks = max_marks
+    if "instructions" in payload:
+        exam.instructions = str(payload["instructions"]).strip()
+    for field in ("slot_creation_start", "slot_creation_end", "booking_start", "booking_end"):
+        if field in payload:
+            setattr(exam, field, parse_datetime(payload.get(field)))
+    if payload.get("status"):
+        if payload["status"] not in EXAM_STATUSES:
+            return jsonify({"error": "Invalid examination status."}), 400
+        exam.status = payload["status"]
+    db.session.commit()
+    return jsonify({"message": "Examination updated.", "examination": exam.to_dict()})
+
+
+@admin_bp.delete("/examinations/<int:exam_id>")
+@roles_required("admin")
+def delete_exam(exam_id):
+    exam = Examination.query.get_or_404(exam_id)
+    db.session.delete(exam)
+    db.session.commit()
+    return jsonify({"message": "Examination deleted."})
+
+
+@admin_bp.post("/examinations/<int:exam_id>/status")
+@roles_required("admin")
+def set_exam_status(exam_id):
+    exam = Examination.query.get_or_404(exam_id)
+    payload = request.get_json(silent=True) or {}
+    status = payload.get("status")
+    if status not in EXAM_STATUSES:
+        return jsonify({"error": f"status must be one of: {', '.join(EXAM_STATUSES)}"}), 400
+    exam.status = status
+    db.session.commit()
+    return jsonify({"message": f"Examination status set to {status}.", "examination": exam.to_dict()})
+
+
+@admin_bp.post("/examinations/<int:exam_id>/publish")
+@roles_required("admin")
+def publish_results(exam_id):
+    exam = Examination.query.get_or_404(exam_id)
+    exam.results_published = True
+    db.session.commit()
+    return jsonify({"message": "Results published.", "examination": exam.to_dict()})
+
+
+@admin_bp.get("/examinations/<int:exam_id>/rubrics")
+@roles_required("admin")
+def list_rubrics(exam_id):
+    Examination.query.get_or_404(exam_id)
+    rubrics = Rubric.query.filter_by(examination_id=exam_id).all()
+    return jsonify({"rubrics": [r.to_dict() for r in rubrics]})
+
+
+@admin_bp.post("/examinations/<int:exam_id>/rubrics")
+@roles_required("admin")
+def create_rubric(exam_id):
+    Examination.query.get_or_404(exam_id)
+    payload = request.get_json(silent=True) or {}
+    missing = required_fields(payload, ["criterion_name", "max_marks"])
+    if missing:
+        return jsonify({"error": f"Missing fields: {', '.join(missing)}"}), 400
+    max_marks = int(payload["max_marks"])
+    if max_marks < 1:
+        return jsonify({"error": "max_marks must be at least 1."}), 400
+    rubric = Rubric(
+        examination_id=exam_id,
+        criterion_name=payload["criterion_name"].strip(),
+        max_marks=max_marks,
+        weightage=float(payload.get("weightage") or 1),
+        description=str(payload.get("description") or "").strip(),
+    )
+    db.session.add(rubric)
+    db.session.commit()
+    return jsonify({"message": "Rubric added.", "rubric": rubric.to_dict()}), 201
+
+
+@admin_bp.put("/rubrics/<int:rubric_id>")
+@roles_required("admin")
+def update_rubric(rubric_id):
+    rubric = Rubric.query.get_or_404(rubric_id)
+    payload = request.get_json(silent=True) or {}
+    if payload.get("criterion_name"):
+        rubric.criterion_name = payload["criterion_name"].strip()
+    if payload.get("max_marks") is not None:
+        rubric.max_marks = int(payload["max_marks"])
+    if payload.get("weightage") is not None:
+        rubric.weightage = float(payload["weightage"])
+    if "description" in payload:
+        rubric.description = str(payload["description"]).strip()
+    db.session.commit()
+    return jsonify({"message": "Rubric updated.", "rubric": rubric.to_dict()})
+
+
+@admin_bp.delete("/rubrics/<int:rubric_id>")
+@roles_required("admin")
+def delete_rubric(rubric_id):
+    rubric = Rubric.query.get_or_404(rubric_id)
+    db.session.delete(rubric)
+    db.session.commit()
+    return jsonify({"message": "Rubric deleted."})
+
+
+@admin_bp.get("/examiners")
+@roles_required("admin")
+def list_examiners():
+    examiners = User.query.filter_by(role="examiner").order_by(User.full_name).all()
+    return jsonify({"examiners": [u.to_dict() for u in examiners]})
+
+
+@admin_bp.post("/examiners")
+@roles_required("admin")
+def create_examiner():
+    payload = request.get_json(silent=True) or {}
+    missing = required_fields(payload, ["email", "password", "full_name"])
+    if missing:
+        return jsonify({"error": f"Missing fields: {', '.join(missing)}"}), 400
+    email = payload["email"].strip().lower()
+    if User.query.filter_by(email=email).first():
+        return jsonify({"error": "Email already exists."}), 400
+    user = User(
+        email=email,
+        full_name=payload["full_name"].strip(),
+        role="examiner",
+        phone=str(payload.get("phone") or "").strip(),
+        department=str(payload.get("department") or "").strip(),
+        status="active",
+    )
+    user.set_password(payload["password"])
+    db.session.add(user)
+    db.session.commit()
+    return jsonify({"message": "Examiner created.", "examiner": user.to_dict()}), 201
+
+
+@admin_bp.put("/examiners/<int:user_id>")
+@roles_required("admin")
+def update_examiner(user_id):
+    user = User.query.get_or_404(user_id)
+    if user.role != "examiner":
+        return jsonify({"error": "User is not an examiner."}), 400
+    payload = request.get_json(silent=True) or {}
+    if payload.get("full_name"):
+        user.full_name = payload["full_name"].strip()
+    if "phone" in payload:
+        user.phone = str(payload["phone"]).strip()
+    if "department" in payload:
+        user.department = str(payload["department"]).strip()
+    if payload.get("status"):
+        user.status = payload["status"]
+    if payload.get("password"):
+        user.set_password(payload["password"])
+    db.session.commit()
+    return jsonify({"message": "Examiner updated.", "examiner": user.to_dict()})
+
+
+@admin_bp.get("/students")
+@roles_required("admin")
+def list_students():
+    students = User.query.filter_by(role="student").order_by(User.full_name).all()
+    return jsonify({"students": [u.to_dict() for u in students]})
+
+
+@admin_bp.put("/students/<int:user_id>")
+@roles_required("admin")
+def update_student(user_id):
+    user = User.query.get_or_404(user_id)
+    if user.role != "student":
+        return jsonify({"error": "User is not a student."}), 400
+    payload = request.get_json(silent=True) or {}
+    if payload.get("status"):
+        user.status = payload["status"]
+    if payload.get("full_name"):
+        user.full_name = payload["full_name"].strip()
+    db.session.commit()
+    return jsonify({"message": "Student updated.", "student": user.to_dict()})
+
+
+@admin_bp.post("/examinations/<int:exam_id>/assignments")
+@roles_required("admin")
+def assign_examiner(exam_id):
+    exam = Examination.query.get_or_404(exam_id)
+    payload = request.get_json(silent=True) or {}
+    examiner_id = payload.get("examiner_id")
+    examiner = User.query.get(examiner_id)
+    if not examiner or examiner.role != "examiner":
+        return jsonify({"error": "Valid examiner_id is required."}), 400
+    existing = ExamAssignment.query.filter_by(examination_id=exam.id, examiner_id=examiner.id).first()
+    if existing:
+        return jsonify({"error": "Examiner is already assigned."}), 400
+    assignment = ExamAssignment(examination_id=exam.id, examiner_id=examiner.id)
+    db.session.add(assignment)
+    db.session.commit()
+    return jsonify({"message": "Examiner assigned.", "assignment": assignment.to_dict()}), 201
+
+
+@admin_bp.get("/examinations/<int:exam_id>/assignments")
+@roles_required("admin")
+def list_assignments(exam_id):
+    Examination.query.get_or_404(exam_id)
+    assignments = ExamAssignment.query.filter_by(examination_id=exam_id).all()
+    return jsonify({"assignments": [a.to_dict() for a in assignments]})
+
+
+@admin_bp.delete("/assignments/<int:assignment_id>")
+@roles_required("admin")
+def delete_assignment(assignment_id):
+    assignment = ExamAssignment.query.get_or_404(assignment_id)
+    db.session.delete(assignment)
+    db.session.commit()
+    return jsonify({"message": "Assignment removed."})
+
+
+@admin_bp.get("/slots")
+@roles_required("admin")
+def list_slots():
+    slots = ExamSlot.query.order_by(ExamSlot.slot_date, ExamSlot.start_time).all()
+    return jsonify({"slots": [s.to_dict() for s in slots]})
+
+
+@admin_bp.get("/bookings")
+@roles_required("admin")
+def list_bookings():
+    bookings = Booking.query.order_by(Booking.booked_at.desc()).all()
+    return jsonify({"bookings": [b.to_dict(include_evaluation=True, results_visible=True) for b in bookings]})
+
+
+@admin_bp.post("/bookings/<int:booking_id>/reschedule")
+@roles_required("admin")
+def reschedule(booking_id):
+    booking = Booking.query.get_or_404(booking_id)
+    payload = request.get_json(silent=True) or {}
+    slot = ExamSlot.query.get(payload.get("slot_id"))
+    if not slot:
+        return jsonify({"error": "Target slot not found."}), 404
+    updated, error = move_booking_to_slot(booking, slot)
+    if error:
+        return jsonify({"error": error}), 400
+    return jsonify({"message": "Booking rescheduled.", "booking": updated.to_dict()})
+
+
+@admin_bp.post("/bookings/<int:booking_id>/reassign")
+@roles_required("admin")
+def reassign(booking_id):
+    # Reassign by moving the student to another examiner's slot of the same exam.
+    return reschedule(booking_id)
+
+
+@admin_bp.get("/search")
+@roles_required("admin")
+def search():
+    query = (request.args.get("q") or "").strip()
+    kind = (request.args.get("type") or "all").strip()
+    if not query:
+        return jsonify({"error": "Search query q is required."}), 400
+    like = f"%{query}%"
+    result = {}
+    if kind in ("all", "students"):
+        result["students"] = [
+            u.to_dict()
+            for u in User.query.filter(User.role == "student", or_(User.full_name.ilike(like), User.email.ilike(like))).all()
+        ]
+    if kind in ("all", "examiners"):
+        result["examiners"] = [
+            u.to_dict()
+            for u in User.query.filter(
+                User.role == "examiner",
+                or_(User.full_name.ilike(like), User.email.ilike(like), User.department.ilike(like)),
+            ).all()
+        ]
+    if kind in ("all", "examinations"):
+        result["examinations"] = [
+            e.to_dict()
+            for e in Examination.query.filter(
+                or_(Examination.name.ilike(like), Examination.exam_type.ilike(like), Examination.status.ilike(like))
+            ).all()
+        ]
+    if kind in ("all", "bookings"):
+        bookings = Booking.query.join(User, Booking.student_id == User.id).filter(
+            or_(User.full_name.ilike(like), User.email.ilike(like), Booking.status.ilike(like))
+        ).all()
+        result["bookings"] = [b.to_dict() for b in bookings]
+    return jsonify(result)
+
+
+def _enqueue(task, *args, **kwargs):
+    try:
+        async_result = task.delay(*args, **kwargs)
+        return async_result.id, None
+    except Exception as exc:
+        return None, str(exc)
+
+
+@admin_bp.post("/jobs/reminders")
+@roles_required("admin")
+def queue_reminders():
+    from app.tasks.jobs import send_daily_reminders
+
+    task_id, error = _enqueue(send_daily_reminders)
+    if error:
+        return jsonify({"error": "Could not queue reminder job. Is Redis running?", "detail": error}), 503
+    return jsonify({"message": "Daily reminder job queued.", "task_id": task_id}), 202
+
+
+@admin_bp.post("/jobs/monthly-report")
+@roles_required("admin")
+def queue_monthly_report():
+    from app.tasks.jobs import generate_monthly_report
+
+    payload = request.get_json(silent=True) or {}
+    task_id, error = _enqueue(
+        generate_monthly_report, payload.get("year"), payload.get("month")
+    )
+    if error:
+        return jsonify({"error": "Could not queue monthly report. Is Redis running?", "detail": error}), 503
+    return jsonify({"message": "Monthly report job queued.", "task_id": task_id}), 202
+
+
+@admin_bp.get("/reports")
+@roles_required("admin")
+def list_reports():
+    Config.REPORT_DIR.mkdir(parents=True, exist_ok=True)
+    files = sorted(p.name for p in Config.REPORT_DIR.glob("monthly-*.html"))
+    return jsonify({"reports": files})
+
+
+@admin_bp.get("/reports/<name>")
+@roles_required("admin")
+def download_report(name):
+    safe = Path(name).name
+    if safe != name or not safe.endswith(".html") or not safe.startswith("monthly-"):
+        return jsonify({"error": "Invalid report name."}), 400
+    path = (Config.REPORT_DIR / safe).resolve()
+    if Config.REPORT_DIR.resolve() not in path.parents:
+        return jsonify({"error": "Invalid report name."}), 400
+    if not path.is_file():
+        return jsonify({"error": "Report not found."}), 404
+    return send_file(path, as_attachment=True, download_name=safe, mimetype="text/html")
+
+
+@admin_bp.post("/exports")
+@roles_required("admin")
+def request_export():
+    payload = request.get_json(silent=True) or {}
+    export_type = payload.get("export_type") or "bookings"
+    job, error = create_export_job(g.current_user, export_type)
+    if error:
+        return jsonify({"error": error}), 400
+    from app.tasks.jobs import run_csv_export
+
+    task_id, queue_error = _enqueue(run_csv_export, job.id)
+    if queue_error:
+        job.status = "failed"
+        job.error_message = "Broker unavailable: " + queue_error
+        db.session.commit()
+        return jsonify({"error": "Could not queue CSV export. Is Redis running?", "detail": queue_error}), 503
+    return jsonify({"message": "Export queued.", "job": job.to_dict(), "task_id": task_id}), 202
+
+
+@admin_bp.get("/exports")
+@roles_required("admin")
+def list_exports():
+    jobs = ExportJob.query.order_by(ExportJob.id.desc()).limit(50).all()
+    return jsonify({"jobs": [j.to_dict() for j in jobs]})
+
+
+@admin_bp.get("/exports/<int:job_id>")
+@roles_required("admin")
+def export_status(job_id):
+    job = ExportJob.query.get_or_404(job_id)
+    return jsonify({"job": job.to_dict()})
+
+
+@admin_bp.get("/exports/<int:job_id>/download")
+@roles_required("admin")
+def download_export(job_id):
+    job = ExportJob.query.get_or_404(job_id)
+    if job.status != "completed":
+        return jsonify({"error": "Export is not ready."}), 400
+    path = resolve_export_path(job)
+    if path is None:
+        return jsonify({"error": "Export file is not available."}), 404
+    return send_file(path, as_attachment=True, download_name=f"{job.export_type}-{job.id}.csv", mimetype="text/csv")

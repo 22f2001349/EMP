@@ -1,0 +1,99 @@
+from app.models import Booking, ExamSlot, db
+from app.services.rules import can_book, can_cancel_booking
+
+
+def active_booking_for_exam(student_id, examination_id):
+    return (
+        Booking.query.join(ExamSlot)
+        .filter(
+            Booking.student_id == student_id,
+            Booking.status == "booked",
+            ExamSlot.examination_id == examination_id,
+        )
+        .first()
+    )
+
+
+def refresh_slot_status(slot):
+    if slot.status == "cancelled":
+        return
+    if slot.available_seats <= 0:
+        slot.status = "full"
+        slot.available_seats = 0
+    elif slot.status == "full" and slot.available_seats > 0:
+        slot.status = "available"
+
+
+def book_slot(student, slot):
+    exam = slot.examination
+    if not exam:
+        return None, "Examination not found."
+    if not can_book(exam):
+        return None, "Slot booking is not open for this examination."
+    if slot.status in ("cancelled", "completed"):
+        return None, "This slot is not available."
+    if slot.available_seats <= 0 or slot.status == "full":
+        return None, "This slot is full."
+    existing = active_booking_for_exam(student.id, exam.id)
+    if existing:
+        return None, "You already have a booking for this examination."
+
+    slot.available_seats -= 1
+    refresh_slot_status(slot)
+    booking = Booking(student_id=student.id, slot_id=slot.id, status="booked")
+    db.session.add(booking)
+    db.session.commit()
+    return booking, None
+
+
+def cancel_booking(student, booking):
+    if booking.student_id != student.id:
+        return None, "You can only cancel your own booking."
+    if booking.status != "booked":
+        return None, "Only an active booking can be cancelled."
+    exam = booking.slot.examination
+    if not can_cancel_booking(exam):
+        return None, "The booking deadline has passed."
+    booking.status = "cancelled"
+    slot = booking.slot
+    if slot.status != "cancelled":
+        slot.available_seats += 1
+        if slot.available_seats > slot.max_capacity:
+            slot.available_seats = slot.max_capacity
+        refresh_slot_status(slot)
+    db.session.commit()
+    return booking, None
+
+
+def move_booking_to_slot(booking, new_slot):
+    if booking.status != "booked":
+        return None, "Only an active booking can be moved."
+    if new_slot.status in ("cancelled", "completed"):
+        return None, "Target slot is not available."
+    if new_slot.available_seats <= 0:
+        return None, "Target slot is full."
+    if new_slot.examination_id != booking.slot.examination_id:
+        return None, "The new slot must belong to the same examination."
+    if new_slot.id == booking.slot_id:
+        return None, "Booking is already on this slot."
+
+    old_slot = booking.slot
+    old_slot.available_seats += 1
+    if old_slot.available_seats > old_slot.max_capacity:
+        old_slot.available_seats = old_slot.max_capacity
+    refresh_slot_status(old_slot)
+
+    new_slot.available_seats -= 1
+    refresh_slot_status(new_slot)
+    booking.slot_id = new_slot.id
+    db.session.commit()
+    return booking, None
+
+
+def complete_slot(slot):
+    slot.status = "completed"
+    for booking in slot.bookings:
+        if booking.status == "booked":
+            booking.status = "completed"
+    db.session.commit()
+    return slot
