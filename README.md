@@ -204,18 +204,28 @@ python backend/scripts/verify_core.py
 
 The core verification script uses a Flask test client to check authentication, role permissions, examination management, booking restrictions, slot capacity, evaluation, and result publication. It expects the demo accounts and suitable examination data to be available in the local database.
 
-The latest recorded run completed with 31 checks passed and 0 failed. Redis was unavailable during that run, so Redis-dependent behavior and configured background jobs still require separate verification.
+The core API verification suite completed with 31 checks passed and 0 failed.
+
+Additional infrastructure and background-job checks were performed separately:
+
+- Redis connectivity, cache read/write, TTL expiry, and SQLAlchemy after-commit cache invalidation were tested successfully.
+- Celery worker connectivity, task registration, task execution, and failure handling were tested.
+- The monthly report task executed and generated a report for October 2026.
+- A CSV export job completed successfully, and export failure handling was tested.
+- The reminder task executed and identified 16 students and 0 examiners. External email and webhook delivery were skipped because those integrations are not configured.
+
+The production Celery Beat dispatch schedule still requires end-to-end verification. Reminder eligibility and delivery, report content edge cases, and additional CSV export edge cases also remain subject to further testing.
 
 ## Implementation Status
 
-Development and verification are ongoing. The status of each requirement should be confirmed against the official project statement and the current implementation.
+Development and verification are ongoing. Completed checks and remaining work are tracked in `docs/PROGRESS.md`.
 
-In particular, verify the following before marking the project complete:
+The following areas still require verification or completion before final submission:
 
-- Redis caching, including cache expiry and invalidation.
-- Scheduled examination reminders.
-- Monthly examination reports.
-- Asynchronous student examination-history export to CSV.
+- End-to-end dispatch through the configured production Celery Beat schedule.
+- Reminder eligibility and external email/webhook delivery.
+- Monthly report content and edge cases.
+- CSV export edge cases and acceptance checks.
 - Backend and frontend validation.
 - Required submission documentation and final application audit.
 
