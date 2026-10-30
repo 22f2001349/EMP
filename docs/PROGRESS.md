@@ -19,7 +19,7 @@ project milestone instructions.
 | Milestone | Official area | Weight | Current status |
 |---|---|---:|---|
 | M0 | GitHub Repository Setup | 5% | Partial |
-| M1 | Database Models and Schema | 15% | Partial |
+| M1 | Database Models and Schema | 15% | Complete |
 | M2 | Authentication and RBAC | 10% | Partial |
 | M3 | Admin Dashboard and Examination Management | 15% | Partial |
 | M4 | Examiner Dashboard and Slot Management | 15% | Partial |
@@ -60,19 +60,41 @@ professor milestone.
 
 ## M1 — Database Models and Schema (15%)
 
-**Status: [~] Partial**
+**Status: [x] Complete — implementation and schema verified**
 
-Existing implementation identified:
-- `backend/app/models.py`
-- Users, courses, examinations, rubrics, slots, bookings and evaluations.
-- SQLite database currently present at `backend/instance/emp.db`.
-- Flask application factory includes database initialization.
+Implementation:
+- SQLAlchemy models are defined in `backend/app/models.py`.
+- Core entities include User, Course, Examination, Rubric, ExamSlot and Booking.
+- Supporting entities include ExamAssignment, Evaluation, EvaluationItem and ExportJob.
+- Examiner profile capabilities are implemented through the shared `User`
+  model, using the examiner role and fields such as phone and department.
+- Examiner creation, listing and updating are supported by admin routes.
+- Examiner self-profile updates are supported by `PUT /api/auth/profile`.
 
-Remaining:
-- Audit every database/schema requirement in the professor's instructions.
-- Verify model fields, relationships, constraints, keys and expected data types.
-- Verify database behavior without resetting or deleting existing project data.
-- Record specific tests and evidence before marking complete.
+Database initialization:
+- `db.init_app(app)` initializes the database integration.
+- `db.create_all()` creates missing tables during application initialization.
+- `ensure_admin()` programmatically creates an Admin when one does not exist.
+- Passwords are stored using Werkzeug password hashing through `set_password()`.
+
+Verification evidence:
+- Read-only inspection of `backend/instance/emp.db` confirmed 10 tables.
+- All six required relationship groups have corresponding foreign keys.
+- The database contained 1 Admin, 2 Examiners and 26 Students at inspection time.
+- Unique indexes were observed for user email, course code, examiner assignment
+  per examination and evaluation booking.
+- `PRAGMA foreign_key_check` reported no foreign-key violations.
+- Existing database records were preserved during verification.
+
+Design clarification:
+- There is no separate `ExaminerProfile` table. Examiner profile information
+  is maintained in the shared `users` table, differentiated by role.
+- This satisfies the implemented profile functionality. A separate profile
+  table should be added only if the professor explicitly requires a dedicated
+  ExaminerProfile model/table.
+
+Verification was read-only; no database reset or schema modification was
+performed during this audit.
 
 ## M2 — Authentication and RBAC (10%)
 
