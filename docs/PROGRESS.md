@@ -1,70 +1,480 @@
-# EMP V2 — Roadmap Progress
+# EMP V2 — Project Progress Tracker
 
-This file is the session memory. Update after every completed roadmap step.
+This document is the project's progress record and session handover.
+It maintains two separate but connected trackers:
 
-## CURRENT STEP
+1. Official IIT Madras professor milestones (primary academic tracker).
+2. Internal engineering roadmap (implementation and testing tracker).
 
-Step 4 — Celery background job system.
+Do not mark a milestone complete merely because related code exists.
+Completion requires checking its requirements and retaining test evidence.
+
+---
+
+# PART A — OFFICIAL PROFESSOR MILESTONES
+
+The following milestone names and weights follow the professor-provided
+project milestone instructions.
+
+| Milestone | Official area | Weight | Current status |
+|---|---|---:|---|
+| M0 | GitHub Repository Setup | 5% | Partial |
+| M1 | Database Models and Schema | 15% | Partial |
+| M2 | Authentication and RBAC | 10% | Partial |
+| M3 | Admin Dashboard and Examination Management | 15% | Partial |
+| M4 | Examiner Dashboard and Slot Management | 15% | Partial |
+| M5 | Student Dashboard and Slot Booking | 13% | Partial |
+| M6 | Booking History and Evaluation Tracking | 12% | Partial |
+| M7 | Backend Jobs: Celery + Redis | 10% | Partial |
+| M8 | API Performance Optimization and Redis Caching | 5% | Partial |
+
+**Status convention**
+
+- [x] Complete: requirements checked and evidence recorded.
+- [~] Partial: implementation or testing exists, but acceptance criteria
+      or remaining work still need verification.
+- [ ] Pending: work has not yet been verified.
+- [!] Blocked: progress depends on an unresolved external issue.
+
+## M0 — GitHub Repository Setup (5%)
+
+**Status: [~] Partial**
+
+Evidence:
+- Git repository and `main` branch are present.
+- Changes have been committed and pushed to GitHub.
+- Latest verified project commit:
+  `97c56cf Complete core API verification and Redis caching setup`
+- At the last verification, local `main` was synchronized with `origin/main`
+  and the working tree was clean.
+
+Remaining:
+- Verify all professor-specific repository setup requirements.
+- Verify required collaborators/access if applicable.
+- Maintain clear, milestone-specific commits for future completed milestones.
+
+Note:
+The existing commit is valid project history. It combines related work and
+must not be misrepresented as a separate completion commit for every
+professor milestone.
+
+## M1 — Database Models and Schema (15%)
+
+**Status: [~] Partial**
+
+Existing implementation identified:
+- `backend/app/models.py`
+- Users, courses, examinations, rubrics, slots, bookings and evaluations.
+- SQLite database currently present at `backend/instance/emp.db`.
+- Flask application factory includes database initialization.
+
+Remaining:
+- Audit every database/schema requirement in the professor's instructions.
+- Verify model fields, relationships, constraints, keys and expected data types.
+- Verify database behavior without resetting or deleting existing project data.
+- Record specific tests and evidence before marking complete.
+
+## M2 — Authentication and RBAC (10%)
+
+**Status: [~] Partial**
+
+Evidence:
+- Authentication and role-protection code exists in `backend/app/auth.py`.
+- Token-based authentication uses itsdangerous.
+- `login_required` and `roles_required` are implemented.
+- Core API verification includes authentication and role-permission checks.
+- The complete core verification script most recently reported 31 passed,
+  0 failed.
+
+Remaining:
+- Compare authentication and authorization behavior against every official
+  M2 requirement.
+- Verify relevant invalid-token, unauthorized-access and role-boundary cases.
+- Record any additional tests required by the professor's checklist.
+
+## M3 — Admin Dashboard and Examination Management (15%)
+
+**Status: [~] Partial**
+
+Evidence:
+- Admin routes and dashboard-related functionality are present.
+- Core API tests cover admin dashboard, courses, examinations, rubrics,
+  examiners, search and rescheduling.
+
+Relevant code:
+- `backend/app/routes/admin.py`
+
+Remaining:
+- Audit every official M3 requirement, including expected validation and
+  error-handling behavior.
+- Verify frontend integration wherever required.
+- Retain test evidence for each acceptance criterion.
+
+## M4 — Examiner Dashboard and Slot Management (15%)
+
+**Status: [~] Partial**
+
+Evidence:
+- Examiner routes and dashboard functionality are present.
+- Core API tests cover examiner dashboard, assigned examinations, slots
+  and booked students.
+- Evaluation-related behavior is also covered in the core verification.
+
+Relevant code:
+- `backend/app/routes/examiner.py`
+
+Remaining:
+- Audit all official M4 requirements.
+- Verify slot creation, availability, assignment and access restrictions
+  against the professor's exact criteria.
+- Record any missing frontend or edge-case tests.
+
+## M5 — Student Dashboard and Slot Booking (13%)
+
+**Status: [~] Partial**
+
+Evidence:
+- Student routes and booking services are present.
+- Core API tests cover examination browsing/details, registration,
+  slot booking, cancellation and booking restrictions.
+- One-slot-per-examination behavior is included in verification.
+
+Relevant code:
+- `backend/app/routes/student.py`
+- `backend/app/services/booking_service.py`
+
+Remaining:
+- Audit the official student dashboard and booking requirements.
+- Verify all specified validation, availability and error cases.
+- Check frontend integration and record evidence.
+
+## M6 — Booking History and Evaluation Tracking (12%)
+
+**Status: [~] Partial**
+
+Evidence:
+- Booking history and evaluation-related functionality are implemented.
+- Core API tests cover booking history, cancellation, rebooking,
+  examiner evaluation, marks, result publication and admin rescheduling.
+
+Relevant code:
+- `backend/app/services/evaluation_service.py`
+- `backend/app/services/booking_service.py`
+
+Remaining:
+- Audit the official M6 requirements individually.
+- Verify status transitions, evaluation visibility and result tracking.
+- Test relevant edge cases and record evidence.
+
+## M7 — Backend Jobs: Celery + Redis (10%)
+
+**Status: [~] Partial**
+
+Implemented and tested:
+- Celery task wiring and worker connectivity.
+- Four registered tasks:
+  - `app.tasks.jobs.generate_monthly_report`
+  - `app.tasks.jobs.ping`
+  - `app.tasks.jobs.run_csv_export`
+  - `app.tasks.jobs.send_daily_reminders`
+- Controlled ping task execution.
+- Monthly report task execution.
+- Reminder task execution.
+- CSV export job 5 completed and downloaded successfully.
+- Queue-failure tests passed 4/4, including failed export status persistence.
+- CSV export serialization was corrected to avoid detached SQLAlchemy
+  instance errors by serializing job attributes inside the Flask app context.
+- Celery Beat schedule configuration exists:
+  - Daily reminders: 18:00 IST.
+  - Monthly report: first day of the month, 08:00 IST.
+- A temporary isolated 10-second scheduler test passed.
+
+Remaining:
+- Verify actual Beat-triggered task dispatch in the intended runtime.
+- Complete the remaining Celery acceptance checks.
+- Broaden reminder eligibility and exclusion tests.
+- Verify monthly report content and edge cases.
+- Broaden CSV export edge-case testing.
+- Verify delivery integration when SMTP/webhook configuration is available.
+
+External delivery:
+- SMTP email and webhook delivery have not been verified because their
+  configuration is not currently set up.
+
+## M8 — API Performance Optimization and Redis Caching (5%)
+
+**Status: [~] Partial**
+
+Evidence:
+- Redis connection verified.
+- Cache read/write verified.
+- TTL behavior verified.
+- Commit-triggered cache invalidation verified.
+- Admin dashboard cache lifecycle verified.
+- Student examination cache lifecycle verified.
+- Project-local Redis binaries are used through `scripts/start_redis.sh`.
+
+Remaining:
+- Compare the implementation against every official M8 requirement.
+- Verify the expected API performance behavior and cache invalidation cases.
+- Review time-dependent booking availability and stale-cache behavior.
+- Record final acceptance evidence before marking complete.
+
+Known limitation:
+Student examination cache entries include time-dependent booking availability.
+The 120-second TTL limits stale results but does not completely eliminate
+possible stale results between database commits.
+
+---
+
+# PART B — INTERNAL ENGINEERING ROADMAP
+
+This roadmap tracks implementation and verification work. Its step numbers
+are independent of the official professor milestone numbers.
+
+## Current engineering focus
+
+Step 4 — Celery background job system acceptance testing.
 
 ## Roadmap checklist
 
 - [x] STEP 1 — CREATE/VERIFY PROJECT PROGRESS SYSTEM
 - [x] STEP 2 — AUDIT AND COMPLETE THE CORE APPLICATION
-- [x] STEP 3 — REDIS CACHING
-- [ ] STEP 4 — CELERY BACKGROUND JOB SYSTEM
-- [ ] STEP 5 — DAILY REMINDER SYSTEM
-- [ ] STEP 6 — MONTHLY ACTIVITY REPORT
-- [ ] STEP 7 — ASYNCHRONOUS CSV EXPORT
+- [x] STEP 3 — REDIS CACHING IMPLEMENTATION AND CORE VERIFICATION
+- [~] STEP 4 — CELERY BACKGROUND JOB SYSTEM
+- [~] STEP 5 — DAILY REMINDER SYSTEM
+- [~] STEP 6 — MONTHLY ACTIVITY REPORT
+- [~] STEP 7 — ASYNCHRONOUS CSV EXPORT
 - [ ] STEP 8 — SECURITY / VALIDATION / EDGE-CASE AUDIT
 - [ ] STEP 9 — FULL TEST + DOCUMENTATION + VIVA
 - [ ] STEP 10 — FINAL IIT MADRAS SUBMISSION AUDIT
 
-## Completed steps
+## Completed engineering work
 
-- **Step 1** — `docs/PROGRESS.md` exists and was corrected after inspecting the repository (not taken as complete from older notes).
-- **Step 2** — Core API verification: 31 passed, 0 failed, covering authentication, role permissions, bookings, evaluations, results, and rescheduling.
-- **Step 3** — Redis caching: connection, read/write, TTL, commit-triggered invalidation, admin dashboard cache lifecycle, and student examination cache lifecycle verified.
+### Step 1 — Progress system
+- `docs/PROGRESS.md` created and maintained as a project handover record.
+- This document now also tracks the official professor milestones.
 
-## Partially completed steps
+### Step 2 — Core application verification
+- Core API verification: 31 passed, 0 failed.
+- Coverage includes health, authentication, role permissions, admin,
+  examiner and student functionality, bookings, evaluations, results
+  and rescheduling.
+- The test flow was corrected to avoid selecting a slot already filled
+  earlier in the same test.
+- No business rule was weakened to make the tests pass.
 
-- **Step 4 (partial)** — Celery worker connectivity, all four task registrations, Beat startup, and ping execution verified. A controlled ping task returned the expected result; temporary 10-second schedule configuration passed. Monthly report, reminder, and CSV export lifecycles were verified, and queue-failure tests passed 4/4, including persistence of failed export status. CSV export job 5 completed and downloaded successfully after fixing a detached SQLAlchemy instance error. Actual Beat-triggered dispatch and remaining acceptance checks are still pending.
-- **Steps 5–7 (partial)** — Reminder task and monthly report have executed; recipient eligibility, report contents, delivery integration, and export edge cases still need broader verification.
+### Step 3 — Redis caching
+- Redis connection, read/write and TTL verified.
+- Commit-triggered invalidation verified.
+- Admin dashboard and student examination cache lifecycles verified.
+- Project-local Redis startup script checked with `bash -n`.
 
-## Pending steps
+## Partially completed engineering work
 
-Steps 2–10.
+### Step 4 — Celery background jobs
+- Worker connectivity and task registration verified.
+- Ping task executed successfully.
+- Beat startup and temporary isolated scheduler test verified.
+- Actual Beat-triggered dispatch remains pending.
+- Remaining acceptance checks are outstanding.
 
-## Important files already present (Interaction 1)
+### Step 5 — Daily reminders
+- Reminder task executed.
+- Current test dataset returned 16 eligible students and 0 examiners.
+- Broader eligibility and exclusion testing remains pending.
+- External delivery is not verified.
 
-- `backend/app/__init__.py` — Flask factory, SQLite `create_all`, admin bootstrap
-- `backend/app/models.py` — users, courses, examinations, rubrics, slots, bookings, evaluations
-- `backend/app/auth.py` — itsdangerous tokens, `login_required`, `roles_required`
-- `backend/app/routes/admin.py`, `examiner.py`, `student.py`, `auth.py`
-- `backend/app/services/booking_service.py`, `evaluation_service.py`, `rules.py`
-- `frontend/src/` — Vue 3 + Vue Router + Bootstrap 5
-- `requirements.txt` lists Flask, SQLAlchemy, Redis, and Celery; Redis caching and Celery task wiring have been implemented and are under verification
-- `backend/app/tasks/jobs.py` contains Celery background tasks for monthly reports, reminders, CSV exports, and worker ping
-- Official PDFs: `docs/Project_Statement.pdf`, `docs/Project_Document.pdf` (image-heavy; `strings` failed because system `xcrun`/CLT is broken)
+### Step 6 — Monthly activity report
+- Monthly report task executed.
+- Generated report:
+  `backend/instance/reports/monthly-2026-10.html`
+- Report content and edge-case verification remain pending.
 
-## Tests performed
+### Step 7 — Asynchronous CSV export
+- CSV export job 5 completed and downloaded successfully.
+- Detached SQLAlchemy instance issue was fixed.
+- Queue-failure tests passed 4/4, including failed export status persistence.
+- More export edge-case testing remains pending.
 
-- Inspected models, auth, admin/examiner/student routes, booking and evaluation services, Vue router, `.env`.
-- Confirmed `.venv` has Flask 3, SQLAlchemy, redis 5.1.1, celery 5.4.0, Python 3.12.7.
-- Confirmed `backend/instance/emp.db` exists.
-- `redis-server` / `redis-cli` / Docker / Homebrew were **not** on PATH at Step 1 time.
+## Step 8 — Security, validation and edge-case audit
 
-## Known bugs
+Pending:
+- Systematic validation audit.
+- Authentication and authorization edge cases.
+- Booking and slot concurrency/availability cases.
+- Evaluation and result-state validation.
+- Error responses and failure handling.
+- Cache consistency and task failure behavior.
 
-- Student examination cache entries include time-dependent booking availability; the 120-second TTL limits, but does not completely eliminate, possible stale results between database commits.
-- Reminder selection returned 16 eligible students in the current test dataset; broader eligibility and exclusion cases remain unverified.
+## Step 9 — Full testing, documentation and viva
 
-## Current blockers
+Pending:
+- Run the final relevant test suites.
+- Record reproducible test commands and results.
+- Update technical documentation.
+- Prepare architecture, database, API, Redis and Celery explanations.
+- Prepare a truthful AI-usage declaration as required by the professor.
 
-- Full acceptance testing for Celery failure handling, reminder eligibility/exclusions, report contents, and CSV export edge cases remains outstanding.
-- External email and webhook delivery have not been verified because SMTP and webhook configuration are not set up.
-- Continue using the project-local Redis binaries through `scripts/start_redis.sh`.
-- Docker not found
+## Step 10 — Final IIT Madras submission audit
 
-## Exact next step
+Pending:
+- Compare the complete project against the professor's submission checklist.
+- Check source code and repository state.
+- Prepare the required code ZIP.
+- Prepare the 3–5 page project report.
+- Prepare the project demonstration video.
+- Include the mandatory AI usage declaration.
+- Verify all required submission materials before final submission.
 
-Complete Step 4 — Celery background-job acceptance testing. Verify worker connectivity, task execution, task failure handling, and relevant API behavior without resetting the database. Then complete Steps 5–7 and update this document after each verified step.
+---
+
+# PART C — IMPORTANT PROJECT FILES
+
+## Backend
+- `backend/app/__init__.py` — Flask application factory and initialization.
+- `backend/app/models.py` — database models.
+- `backend/app/auth.py` — authentication tokens and role protection.
+- `backend/app/routes/admin.py` — admin routes.
+- `backend/app/routes/examiner.py` — examiner routes.
+- `backend/app/routes/student.py` — student routes.
+- `backend/app/routes/auth.py` — authentication routes.
+- `backend/app/services/booking_service.py` — booking logic.
+- `backend/app/services/evaluation_service.py` — evaluation logic.
+- `backend/app/services/rules.py` — application rules.
+- `backend/app/tasks/jobs.py` — Celery background tasks.
+
+## Frontend
+- `frontend/src/` — Vue 3, Vue Router and Bootstrap 5 application.
+
+## Infrastructure and scripts
+- `scripts/start_redis.sh` — project-local Redis startup script.
+- `requirements.txt` — Python dependencies.
+- `.gitignore` — excludes virtual environments and local runtime artifacts.
+
+## Project data and reports
+- `backend/instance/emp.db` — existing SQLite database.
+- `backend/instance/reports/` — generated report output.
+
+## Official project documents
+- `docs/Project_Statement.pdf`
+- `docs/Project_Document.pdf`
+- Professor-provided milestone instructions PDF.
+
+---
+
+# PART D — ENVIRONMENT AND KNOWN ISSUES
+
+## Python environment
+- Python 3.12.7.
+- Correct project virtual environment: `.venv.emp`.
+- Activate using:
+  `source .venv.emp/bin/activate`
+- Verify using:
+  `which python`
+- The older `.venv` points to another project and must not be used for EMP.
+
+## Historical environment inspection
+
+During the initial project inspection:
+- Models, authentication, admin/examiner/student routes, booking and
+  evaluation services, Vue Router and `.env` were inspected.
+- Python 3.12.7 was confirmed.
+- The earlier environment inspection recorded Flask 3, SQLAlchemy,
+  Redis 5.1.1 and Celery 5.4.0.
+- The existing SQLite database was found at `backend/instance/emp.db`.
+- At that time, Redis binaries, Docker and Homebrew were not available
+  on the system PATH. Redis was subsequently configured using
+  project-local binaries.
+- An attempt to inspect image-heavy official PDFs using `strings`
+  was unsuccessful because the system Xcode Command Line Tools
+  (`xcrun`) were not working.
+
+## Redis and Celery
+- Redis project-local binaries are used through `scripts/start_redis.sh`.
+- Redis runs locally on port 6379 when started.
+- Docker was not found during the earlier environment inspection.
+- Celery emits a broker retry deprecation warning; this was non-fatal
+  during the earlier tests.
+
+## Known issues and limitations
+1. Student examination cache contains time-dependent booking availability.
+   The 120-second TTL reduces but does not eliminate possible staleness
+   between database commits.
+2. Reminder eligibility and exclusion cases need broader tests.
+3. SMTP and webhook delivery are not configured or verified.
+4. Actual Celery Beat-triggered dispatch still needs verification.
+5. Report content and CSV export edge cases need further tests.
+6. Earlier test runs emitted non-fatal deprecation warnings for
+   `datetime.utcnow()` and SQLAlchemy `Query.get()`.
+
+Do not treat these known limitations as resolved until tested.
+
+---
+
+# PART E — GIT AND CHANGE MANAGEMENT
+
+Latest known milestone-related implementation commit:
+
+`97c56cf Complete core API verification and Redis caching setup`
+
+At the last verification:
+- Branch: `main`
+- Local branch synchronized with `origin/main`.
+- Working tree clean.
+
+Rules for future work:
+1. Inspect `git status` before changing files.
+2. Do not reset or delete the existing database.
+3. Do not use destructive Git commands to repair ordinary issues.
+4. Stage only reviewed files; avoid broad `git add .`.
+5. Run relevant tests after each meaningful change.
+6. Review `git diff --check` and the actual diff before committing.
+7. Use clear, unique commit messages for completed professor milestones.
+8. Push only after reviewing the commit and confirming the intended files.
+9. Update this document after verified work, not before.
+
+---
+
+# PART F — OPTIONAL ENHANCEMENTS
+
+The professor's instructions also identify recommended/optional enhancements:
+- UI/UX and PWA features.
+- Reports, charts and analytics.
+
+These should not be represented as completed core milestones unless their
+requirements have actually been implemented and tested.
+
+---
+
+# PART G — FINAL SUBMISSION CHECKLIST
+
+- [ ] Official M0–M8 requirements individually audited.
+- [ ] Required milestone commits and GitHub pushes verified.
+- [ ] Database and application behavior tested.
+- [ ] Authentication and role permissions tested.
+- [ ] Admin functionality tested.
+- [ ] Examiner functionality tested.
+- [ ] Student booking functionality tested.
+- [ ] Booking history and evaluation tracking tested.
+- [ ] Celery and Redis acceptance tests completed.
+- [ ] Security and edge-case audit completed.
+- [ ] Final documentation prepared.
+- [ ] Code ZIP prepared.
+- [ ] 3–5 page project report prepared.
+- [ ] Demonstration video prepared.
+- [ ] Mandatory AI usage declaration prepared.
+- [ ] Final repository and submission audit completed.
+
+---
+
+# EXACT NEXT ACTION
+
+Continue with Step 4: complete Celery background-job acceptance testing.
+
+Verify actual Beat-triggered dispatch, worker connectivity, task execution,
+failure handling and relevant API behavior without resetting the database.
+
+After that, complete the remaining reminder, monthly report and CSV export
+acceptance checks. Update the corresponding official milestones only when
+their professor-defined requirements have been verified.
