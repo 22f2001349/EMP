@@ -4,13 +4,13 @@ This file is the session memory. Update after every completed roadmap step.
 
 ## CURRENT STEP
 
-Step 2 — audit and complete the core application (live API verification).
+Step 4 — Celery background job system.
 
 ## Roadmap checklist
 
 - [x] STEP 1 — CREATE/VERIFY PROJECT PROGRESS SYSTEM
-- [ ] STEP 2 — AUDIT AND COMPLETE THE CORE APPLICATION
-- [ ] STEP 3 — REDIS CACHING
+- [x] STEP 2 — AUDIT AND COMPLETE THE CORE APPLICATION
+- [x] STEP 3 — REDIS CACHING
 - [ ] STEP 4 — CELERY BACKGROUND JOB SYSTEM
 - [ ] STEP 5 — DAILY REMINDER SYSTEM
 - [ ] STEP 6 — MONTHLY ACTIVITY REPORT
@@ -22,10 +22,13 @@ Step 2 — audit and complete the core application (live API verification).
 ## Completed steps
 
 - **Step 1** — `docs/PROGRESS.md` exists and was corrected after inspecting the repository (not taken as complete from older notes).
+- **Step 2** — Core API verification: 31 passed, 0 failed, covering authentication, role permissions, bookings, evaluations, results, and rescheduling.
+- **Step 3** — Redis caching: connection, read/write, TTL, commit-triggered invalidation, admin dashboard cache lifecycle, and student examination cache lifecycle verified.
 
 ## Partially completed steps
 
-None.
+- **Step 4 (partial)** — Celery worker connectivity, all four task registrations, Beat startup, and ping execution verified. A controlled ping task returned the expected result; temporary 10-second schedule configuration passed. Monthly report, reminder, and CSV export lifecycles were verified, and queue-failure tests passed 4/4, including persistence of failed export status. CSV export job 5 completed and downloaded successfully after fixing a detached SQLAlchemy instance error. Actual Beat-triggered dispatch and remaining acceptance checks are still pending.
+- **Steps 5–7 (partial)** — Reminder task and monthly report have executed; recipient eligibility, report contents, delivery integration, and export edge cases still need broader verification.
 
 ## Pending steps
 
@@ -39,8 +42,8 @@ Steps 2–10.
 - `backend/app/routes/admin.py`, `examiner.py`, `student.py`, `auth.py`
 - `backend/app/services/booking_service.py`, `evaluation_service.py`, `rules.py`
 - `frontend/src/` — Vue 3 + Vue Router + Bootstrap 5
-- `requirements.txt` lists Flask, SQLAlchemy, redis, celery (packages installed in `.venv`; application wiring for Redis/Celery not implemented)
-- `backend/app/tasks/__init__.py` is a placeholder only
+- `requirements.txt` lists Flask, SQLAlchemy, Redis, and Celery; Redis caching and Celery task wiring have been implemented and are under verification
+- `backend/app/tasks/jobs.py` contains Celery background tasks for monthly reports, reminders, CSV exports, and worker ping
 - Official PDFs: `docs/Project_Statement.pdf`, `docs/Project_Document.pdf` (image-heavy; `strings` failed because system `xcrun`/CLT is broken)
 
 ## Tests performed
@@ -52,15 +55,16 @@ Steps 2–10.
 
 ## Known bugs
 
-Not yet re-verified against running APIs (Step 2).
+- Student examination cache entries include time-dependent booking availability; the 120-second TTL limits, but does not completely eliminate, possible stale results between database commits.
+- Reminder selection returned 16 eligible students in the current test dataset; broader eligibility and exclusion cases remain unverified.
 
 ## Current blockers
 
-- Homebrew unavailable
-- Apple Command Line Tools broken (`xcrun` missing) — system `git`/`strings` wrappers fail
-- `redis-server` / `redis-cli` not on PATH (conda-forge `redis-server` install planned for Step 3, not Homebrew)
+- Full acceptance testing for Celery failure handling, reminder eligibility/exclusions, report contents, and CSV export edge cases remains outstanding.
+- External email and webhook delivery have not been verified because SMTP and webhook configuration are not set up.
+- Continue using the project-local Redis binaries through `scripts/start_redis.sh`.
 - Docker not found
 
 ## Exact next step
 
-Run Flask test-client / live API checks for Admin, Examiner, and Student core flows. Fix only genuine bugs. Do not rewrite working core.
+Complete Step 4 — Celery background-job acceptance testing. Verify worker connectivity, task execution, task failure handling, and relevant API behavior without resetting the database. Then complete Steps 5–7 and update this document after each verified step.

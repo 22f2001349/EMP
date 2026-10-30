@@ -50,3 +50,10 @@ frontend/dist/
 .cursor/
 .idea/
 .vscode/
+
+# Redis runtime data and persistence files
+*.rdb
+backend/instance/redis/
+
+# Project virtual environments
+.venv.emp/

@@ -26,12 +26,16 @@ def generate_monthly_report(year=None, month=None):
 def run_csv_export(job_id):
     from app.services.export_service import run_export_job
 
-    job, error = run_with_app(run_export_job, job_id)
-    if error and job is None:
-        return {"ok": False, "error": error}
-    return {
-        "ok": job.status == "completed",
-        "job_id": job.id,
-        "status": job.status,
-        "error": job.error_message,
-    }
+    # Serialize ORM values while the Flask app context and DB session are active.
+    def _run_and_serialize(export_job_id):
+        job, error = run_export_job(export_job_id)
+        if error and job is None:
+            return {"ok": False, "error": error}
+        return {
+            "ok": job.status == "completed",
+            "job_id": job.id,
+            "status": job.status,
+            "error": job.error_message,
+        }
+
+    return run_with_app(_run_and_serialize, job_id)

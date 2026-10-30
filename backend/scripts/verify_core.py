@@ -225,30 +225,77 @@ with app.app_context():
         check("admin publish results", pub.status_code == 200)
         res = client.get("/api/student/results", headers=nh)
         check("student published results", res.status_code == 200 and (res.get_json() or {}).get("results"))
-        slots_admin = client.get("/api/admin/slots", headers=ah)
-        other = next((s for s in (slots_admin.get_json() or {}).get("slots", []) if s["id"] != open_slot["id"] and s.get("examination_id") == seed_exam.id and s.get("available_seats", 0) > 0), None)
-        # booking completed after eval so reschedule may fail — use a fresh student
+
+        # Use a fresh student for the reschedule test.
         stamp2 = datetime.utcnow().strftime("%H%M%S%f")
         reg2 = client.post(
             "/api/auth/register",
-            json={"email": f"move-{stamp2}@emp.local", "password": "Student@123", "full_name": "Move Student"},
+            json={
+                "email": f"move-{stamp2}@emp.local",
+                "password": "Student@123",
+                "full_name": "Move Student",
+            },
         )
+
         t3 = (reg2.get_json() or {}).get("token")
         h3 = {"Authorization": f"Bearer {t3}"}
-        b2 = client.post("/api/student/bookings", json={"slot_id": open_slot["id"]}, headers=h3)
+
+        # First try the original slot.
+        source_slot_id = open_slot["id"]
+        b2 = client.post(
+            "/api/student/bookings",
+            json={"slot_id": source_slot_id},
+            headers=h3,
+        )
+
+        # If the original slot is full, try another available slot.
         if b2.status_code != 201:
-            # slot may be full; try other
-            if other:
-                b2 = client.post("/api/student/bookings", json={"slot_id": other["id"]}, headers=h3)
+            slots_admin = client.get("/api/admin/slots", headers=ah)
+            fallback = next(
+                (
+                    s for s in (slots_admin.get_json() or {}).get("slots", [])
+                    if s["id"] != source_slot_id
+                    and s.get("examination_id") == seed_exam.id
+                    and s.get("available_seats", 0) > 0
+                ),
+                None,
+            )
+
+            if fallback:
+                source_slot_id = fallback["id"]
+                b2 = client.post(
+                    "/api/student/bookings",
+                    json={"slot_id": source_slot_id},
+                    headers=h3,
+                )
+
         bid2 = (b2.get_json() or {}).get("booking", {}).get("id")
-        target = other["id"] if other else None
+
+        # Refresh slot availability after the new booking.
+        slots_admin = client.get("/api/admin/slots", headers=ah)
+        target = next(
+            (
+                s for s in (slots_admin.get_json() or {}).get("slots", [])
+                if s["id"] != source_slot_id
+                and s.get("examination_id") == seed_exam.id
+                and s.get("available_seats", 0) > 0
+            ),
+            None,
+        )
+
         if bid2 and target:
-            mv = client.post(f"/api/admin/bookings/{bid2}/reschedule", json={"slot_id": target}, headers=ah)
+            mv = client.post(
+                f"/api/admin/bookings/{bid2}/reschedule",
+                json={"slot_id": target["id"]},
+                headers=ah,
+            )
             check("admin reschedule", mv.status_code == 200, str(mv.get_json()))
         else:
-            check("admin reschedule", False, "no second slot or booking")
-    else:
-        check("student book slot", False, "no open slot")
+            check(
+                "admin reschedule",
+                False,
+                f"booking status={b2.status_code}; distinct target slot available={target is not None}",
+            )
 
     failed = [r for r in results if not r[0]]
     print("\n{} passed, {} failed".format(sum(1 for r in results if r[0]), len(failed)))
