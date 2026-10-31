@@ -38,19 +38,19 @@ project milestone instructions.
 
 ## M0 — GitHub Repository Setup (5%)
 
-**Status: [~] Partial**
+**Status: [x] Complete — repository setup verified**
 
 Evidence:
 - Git repository and `main` branch are present.
-- Changes have been committed and pushed to GitHub.
-- Latest verified project commit:
-  `97c56cf Complete core API verification and Redis caching setup`
-- At the last verification, local `main` was synchronized with `origin/main`
-  and the working tree was clean.
+- Repository is private.
+- Required collaborator `MADII-cs2006` was invited/added.
+- README and `.gitignore` are present.
+- Initial project changes have been committed and pushed.
+- Latest verified project commit at this documentation update:
+  `8e3cd12 docs: mark database schema milestone M1 verified`
+- Local `main` was synchronized with `origin/main` at the last verification.
 
 Remaining:
-- Verify all professor-specific repository setup requirements.
-- Verify required collaborators/access if applicable.
 - Maintain clear, milestone-specific commits for future completed milestones.
 
 Note:
@@ -105,8 +105,11 @@ Evidence:
 - Token-based authentication uses itsdangerous.
 - `login_required` and `roles_required` are implemented.
 - Core API verification includes authentication and role-permission checks.
-- The complete core verification script most recently reported 31 passed,
-  0 failed.
+- Core API verification: 31 passed, 0 failed.
+- Focused admin validation regression tests: 15 passed, 0 failed.
+- Validation coverage includes examiner creation and updates, student updates,
+  invalid field types, blank values, short passwords, invalid statuses and
+  protection against partial updates.
 
 Remaining:
 - Compare authentication and authorization behavior against every official
@@ -321,8 +324,16 @@ Step 4 — Celery background job system acceptance testing.
 
 ## Step 8 — Security, validation and edge-case audit
 
-Pending:
-- Systematic validation audit.
+Status: Partial — initial admin validation audit completed.
+
+Completed:
+- Added validation for admin examiner creation and updates.
+- Added validation for admin student updates.
+- Added regression tests in `backend/scripts/verify_admin_validation.py`.
+- Focused validation tests: 15 passed, 0 failed.
+- Core API verification: 31 passed, 0 failed.
+
+Remaining:
 - Authentication and authorization edge cases.
 - Booking and slot concurrency/availability cases.
 - Evaluation and result-state validation.

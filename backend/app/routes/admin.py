@@ -312,18 +312,34 @@ def create_examiner():
     missing = required_fields(payload, ["email", "password", "full_name"])
     if missing:
         return jsonify({"error": f"Missing fields: {', '.join(missing)}"}), 400
+    if not isinstance(payload["email"], str) or not isinstance(payload["full_name"], str):
+        return jsonify({"error": "Email and full_name must be strings."}), 400
+
     email = payload["email"].strip().lower()
+    full_name = payload["full_name"].strip()
+    password = payload["password"]
+
+    if not email or not full_name:
+        return jsonify({"error": "Email and full_name cannot be blank."}), 400
+    if not isinstance(password, str) or len(password) < 6:
+        return jsonify({"error": "Password must be at least 6 characters long."}), 400
     if User.query.filter_by(email=email).first():
         return jsonify({"error": "Email already exists."}), 400
+
+    phone = payload.get("phone", "")
+    department = payload.get("department", "")
+    if not isinstance(phone, str) or not isinstance(department, str):
+        return jsonify({"error": "Phone and department must be strings."}), 400
+
     user = User(
         email=email,
-        full_name=payload["full_name"].strip(),
+        full_name=full_name,
         role="examiner",
-        phone=str(payload.get("phone") or "").strip(),
-        department=str(payload.get("department") or "").strip(),
+        phone=phone.strip(),
+        department=department.strip(),
         status="active",
     )
-    user.set_password(payload["password"])
+    user.set_password(password)
     db.session.add(user)
     db.session.commit()
     return jsonify({"message": "Examiner created.", "examiner": user.to_dict()}), 201
@@ -336,16 +352,39 @@ def update_examiner(user_id):
     if user.role != "examiner":
         return jsonify({"error": "User is not an examiner."}), 400
     payload = request.get_json(silent=True) or {}
-    if payload.get("full_name"):
-        user.full_name = payload["full_name"].strip()
+
+    # Validate every supplied field before changing the database object.
+    full_name = payload.get("full_name")
+    phone = payload.get("phone")
+    department = payload.get("department")
+    status = payload.get("status")
+    password = payload.get("password")
+
+    if "full_name" in payload:
+        if not isinstance(full_name, str) or not full_name.strip():
+            return jsonify({"error": "full_name must be a non-blank string."}), 400
+    if "phone" in payload and not isinstance(phone, str):
+        return jsonify({"error": "Phone must be a string."}), 400
+    if "department" in payload and not isinstance(department, str):
+        return jsonify({"error": "Department must be a string."}), 400
+    if "status" in payload and status not in ("active", "inactive"):
+        return jsonify({"error": "Status must be active or inactive."}), 400
+    if "password" in payload and (
+        not isinstance(password, str) or len(password) < 6
+    ):
+        return jsonify({"error": "Password must be at least 6 characters long."}), 400
+
+    # Apply changes only after all supplied fields are valid.
+    if "full_name" in payload:
+        user.full_name = full_name.strip()
     if "phone" in payload:
-        user.phone = str(payload["phone"]).strip()
+        user.phone = phone.strip()
     if "department" in payload:
-        user.department = str(payload["department"]).strip()
-    if payload.get("status"):
-        user.status = payload["status"]
-    if payload.get("password"):
-        user.set_password(payload["password"])
+        user.department = department.strip()
+    if "status" in payload:
+        user.status = status
+    if "password" in payload:
+        user.set_password(password)
     db.session.commit()
     return jsonify({"message": "Examiner updated.", "examiner": user.to_dict()})
 
@@ -364,10 +403,21 @@ def update_student(user_id):
     if user.role != "student":
         return jsonify({"error": "User is not a student."}), 400
     payload = request.get_json(silent=True) or {}
-    if payload.get("status"):
-        user.status = payload["status"]
-    if payload.get("full_name"):
-        user.full_name = payload["full_name"].strip()
+    # Validate every supplied field before changing the database object.
+    status = payload.get("status")
+    full_name = payload.get("full_name")
+
+    if "status" in payload and status not in ("active", "inactive"):
+        return jsonify({"error": "Status must be active or inactive."}), 400
+    if "full_name" in payload:
+        if not isinstance(full_name, str) or not full_name.strip():
+            return jsonify({"error": "full_name must be a non-blank string."}), 400
+
+    # Apply changes only after all supplied fields are valid.
+    if "status" in payload:
+        user.status = status
+    if "full_name" in payload:
+        user.full_name = full_name.strip()
     db.session.commit()
     return jsonify({"message": "Student updated.", "student": user.to_dict()})
 
