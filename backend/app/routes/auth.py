@@ -14,9 +14,26 @@ def register():
     if missing:
         return jsonify({"error": f"Missing fields: {', '.join(missing)}"}), 400
 
+    if not all(
+        isinstance(payload[field], str)
+        for field in ("email", "password", "full_name")
+    ):
+        return jsonify({
+            "error": "Email, password and full_name must be strings."
+        }), 400
+
     email = payload["email"].strip().lower()
     password = payload["password"]
     full_name = payload["full_name"].strip()
+    phone = payload.get("phone") or ""
+
+    if not email or not full_name:
+        return jsonify({
+            "error": "Email and full_name cannot be blank."
+        }), 400
+
+    if not isinstance(phone, str):
+        return jsonify({"error": "Phone must be a string."}), 400
 
     if len(password) < 6:
         return jsonify({"error": "Password must be at least 6 characters."}), 400
@@ -27,7 +44,7 @@ def register():
         email=email,
         full_name=full_name,
         role="student",  # public registration cannot choose admin/examiner
-        phone=str(payload.get("phone") or "").strip(),
+        phone=phone.strip(),
         department="",
         status="active",
     )

@@ -18,9 +18,9 @@ project milestone instructions.
 
 | Milestone | Official area | Weight | Current status |
 |---|---|---:|---|
-| M0 | GitHub Repository Setup | 5% | Partial |
+| M0 | GitHub Repository Setup | 5% | Complete |
 | M1 | Database Models and Schema | 15% | Complete |
-| M2 | Authentication and RBAC | 10% | Partial |
+| M2 | Authentication and RBAC | 10% | Complete |
 | M3 | Admin Dashboard and Examination Management | 15% | Partial |
 | M4 | Examiner Dashboard and Slot Management | 15% | Partial |
 | M5 | Student Dashboard and Slot Booking | 13% | Partial |
@@ -46,9 +46,10 @@ Evidence:
 - Required collaborator `MADII-cs2006` was invited/added.
 - README and `.gitignore` are present.
 - Initial project changes have been committed and pushed.
-- Latest verified project commit at this documentation update:
-  `8e3cd12 docs: mark database schema milestone M1 verified`
-- Local `main` was synchronized with `origin/main` at the last verification.
+- The repository has an established commit history on `main`.
+- Latest pushed commit before the current JWT work:
+  `686291b feat: validate admin examiner and student updates`
+- Local `main` was synchronized with `origin/main` before the current JWT changes.
 
 Remaining:
 - Maintain clear, milestone-specific commits for future completed milestones.
@@ -98,24 +99,41 @@ performed during this audit.
 
 ## M2 — Authentication and RBAC (10%)
 
-**Status: [~] Partial**
+**Status: [x] Complete — authentication and RBAC requirements verified**
 
-Evidence:
-- Authentication and role-protection code exists in `backend/app/auth.py`.
-- Token-based authentication uses itsdangerous.
-- `login_required` and `roles_required` are implemented.
-- Core API verification includes authentication and role-permission checks.
-- Core API verification: 31 passed, 0 failed.
+Implementation:
+- JWT-based authentication is implemented in `backend/app/auth.py`.
+- Tokens are signed using HS256 and include subject, role, issued-at and
+  expiry claims.
+- Token validation checks the signature and expiry, then loads the user
+  from the database and rejects missing or inactive accounts.
+- `login_required` and `roles_required` protect authenticated routes.
+- Public registration creates Student accounts only; clients cannot select
+  the Admin or Examiner role.
+- Admin accounts are provisioned by application initialization; public
+  Admin registration is not provided.
+- Examiners are created through an Admin-protected endpoint.
+- Frontend login redirects users to their role-specific dashboards.
+
+Verification evidence:
+- Isolated JWT and RBAC verification:
+  **30 passed, 0 failed**.
+- Tests cover Admin, Examiner and Student login; JWT claims; valid,
+  missing, invalid, tampered and expired tokens; inactive accounts;
+  role restrictions; and public registration restrictions.
+- Examiner creation tests verify Admin access and reject Student,
+  Examiner and unauthenticated requests.
+- Registration validation tests reject malformed types and blank values.
+- Earlier core API verification: 31 passed, 0 failed.
 - Focused admin validation regression tests: 15 passed, 0 failed.
-- Validation coverage includes examiner creation and updates, student updates,
-  invalid field types, blank values, short passwords, invalid statuses and
-  protection against partial updates.
+
+The JWT verification suite uses a temporary isolated SQLite database.
+It does not reset or modify the project's existing database.
 
 Remaining:
-- Compare authentication and authorization behavior against every official
-  M2 requirement.
-- Verify relevant invalid-token, unauthorized-access and role-boundary cases.
-- Record any additional tests required by the professor's checklist.
+- Continue the broader security and edge-case audit under engineering Step 8.
+- Configure a strong environment-based secret before deployment.
+- Retain the test script and evidence for future regression checks.
 
 ## M3 — Admin Dashboard and Examination Management (15%)
 
@@ -332,6 +350,12 @@ Completed:
 - Added regression tests in `backend/scripts/verify_admin_validation.py`.
 - Focused validation tests: 15 passed, 0 failed.
 - Core API verification: 31 passed, 0 failed.
+- Migrated authentication from itsdangerous tokens to JWT.
+- Added isolated JWT and RBAC regression tests in
+  `backend/scripts/verify_jwt_auth.py`.
+- JWT verification: 30 passed, 0 failed.
+- Verified public registration cannot create Admin or Examiner accounts.
+- Verified only Admin can create Examiner accounts.
 
 Remaining:
 - Authentication and authorization edge cases.
@@ -447,14 +471,17 @@ Do not treat these known limitations as resolved until tested.
 
 # PART E — GIT AND CHANGE MANAGEMENT
 
-Latest known milestone-related implementation commit:
+Latest pushed commit before the current JWT changes:
 
-`97c56cf Complete core API verification and Redis caching setup`
+`686291b feat: validate admin examiner and student updates`
 
-At the last verification:
+Current Git position:
 - Branch: `main`
-- Local branch synchronized with `origin/main`.
-- Working tree clean.
+- At the start of the JWT work, local `main` matched `origin/main`.
+- JWT authentication, registration validation, dependency and test-script
+  changes are currently uncommitted.
+- Progress documentation is being updated to record verified work.
+- Backup files are being retained and must not be staged.
 
 Rules for future work:
 1. Inspect `git status` before changing files.

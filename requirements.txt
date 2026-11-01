@@ -5,3 +5,5 @@ Werkzeug==3.0.4
 redis==5.1.1
 celery==5.4.0
 python-dotenv==1.0.1
+
+PyJWT==2.15.1
