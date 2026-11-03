@@ -214,6 +214,22 @@ def update_exam(exam_id):
 @roles_required("admin")
 def delete_exam(exam_id):
     exam = Examination.query.get_or_404(exam_id)
+
+    booking_count = (
+        Booking.query
+        .join(ExamSlot, Booking.slot_id == ExamSlot.id)
+        .filter(ExamSlot.examination_id == exam_id)
+        .count()
+    )
+
+    if booking_count:
+        return jsonify({
+            "error": (
+                "Cannot delete an examination that has booking history. "
+                "Historical bookings and evaluations must be preserved."
+            )
+        }), 400
+
     db.session.delete(exam)
     db.session.commit()
     return jsonify({"message": "Examination deleted."})

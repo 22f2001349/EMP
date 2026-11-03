@@ -1,0 +1,592 @@
+"""Isolated M3 acceptance tests for the EMP admin API.
+
+Uses a temporary SQLite database. Does not use the project database or Redis.
+"""
+import os
+import sys
+import tempfile
+from datetime import date, time
+from pathlib import Path
+
+BACKEND_DIR = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(BACKEND_DIR))
+
+temp_dir = tempfile.TemporaryDirectory(prefix="emp-admin-m3-")
+database_path = Path(temp_dir.name) / "admin_m3.db"
+
+os.environ["DATABASE_URL"] = f"sqlite:///{database_path}"
+os.environ["SEED_DEMO"] = "0"
+os.environ["SECRET_KEY"] = "isolated-admin-m3-test-secret-key-2026"
+
+from app import create_app
+from app.models import (
+    Booking,
+    Course,
+    ExamAssignment,
+    ExamSlot,
+    Examination,
+    Rubric,
+    User,
+    db,
+)
+
+# Prevent test commits and dashboard requests from interacting with Redis.
+import app.cache as cache_module
+cache_module.invalidate_app_cache = lambda: None
+cache_module.cache_get = lambda key: None
+cache_module.cache_set = lambda key, value, *args, **kwargs: None
+
+import app.routes.admin as admin_routes
+admin_routes.cache_get = lambda key: None
+admin_routes.cache_set = lambda key, value, *args, **kwargs: None
+
+app = create_app()
+app.config.update(TESTING=False)
+client = app.test_client()
+results = []
+
+
+def check(name, condition, detail=""):
+    passed = bool(condition)
+    results.append((passed, name))
+    suffix = f" | {detail}" if detail else ""
+    print(f"[{'PASS' if passed else 'FAIL'}] {name}{suffix}")
+
+
+def create_user(email, name, role):
+    user = User(
+        email=email,
+        full_name=name,
+        role=role,
+        status="active",
+        department="Engineering" if role == "examiner" else "",
+    )
+    user.set_password("Initial@123")
+    db.session.add(user)
+    db.session.commit()
+    return user.id
+
+
+def login(email):
+    response = client.post(
+        "/api/auth/login",
+        json={"email": email, "password": "Initial@123"},
+    )
+    token = (response.get_json() or {}).get("token")
+    return response, {"Authorization": f"Bearer {token}"} if token else {}
+
+
+try:
+    with app.app_context():
+        db.create_all()
+
+        admin_id = create_user("admin@m3.test", "M3 Admin", "admin")
+        examiner_id = create_user("examiner@m3.test", "M3 Examiner", "examiner")
+        examiner2_id = create_user("examiner2@m3.test", "Second Examiner", "examiner")
+        student_id = create_user("student@m3.test", "M3 Student", "student")
+
+        admin_login, admin_headers = login("admin@m3.test")
+        student_login, student_headers = login("student@m3.test")
+
+        check("admin login", admin_login.status_code == 200 and bool(admin_headers))
+        check("student login", student_login.status_code == 200 and bool(student_headers))
+
+        # Authentication and role protection.
+        unauthenticated = client.get("/api/admin/dashboard")
+        denied = client.get("/api/admin/dashboard", headers=student_headers)
+        check("admin dashboard requires authentication", unauthenticated.status_code == 401)
+        check("student cannot access admin dashboard", denied.status_code == 403)
+
+        # Dashboard initial totals.
+        dashboard = client.get("/api/admin/dashboard", headers=admin_headers)
+        totals = (dashboard.get_json() or {}).get("totals", {})
+        check("dashboard endpoint", dashboard.status_code == 200)
+        check(
+            "dashboard exposes all six totals",
+            all(key in totals for key in (
+                "courses", "examinations", "students",
+                "examiners", "slots", "bookings"
+            )),
+            str(totals),
+        )
+
+        # Course CRUD and validation.
+        bad_course = client.post(
+            "/api/admin/courses",
+            json={"code": "", "name": "Invalid"},
+            headers=admin_headers,
+        )
+        check("course creation rejects missing code", bad_course.status_code == 400)
+
+        course_response = client.post(
+            "/api/admin/courses",
+            json={"code": " m3-test ", "name": "M3 Test Course"},
+            headers=admin_headers,
+        )
+        course_data = course_response.get_json() or {}
+        course = course_data.get("course") or {}
+        course_id = course.get("id")
+        check(
+            "create course",
+            course_response.status_code == 201
+            and course.get("code") == "M3-TEST",
+        )
+
+        duplicate_course = client.post(
+            "/api/admin/courses",
+            json={"code": "M3-TEST", "name": "Duplicate"},
+            headers=admin_headers,
+        )
+        check("reject duplicate course code", duplicate_course.status_code == 400)
+
+        course_list = client.get("/api/admin/courses", headers=admin_headers)
+        check(
+            "list courses",
+            course_list.status_code == 200
+            and any(c.get("id") == course_id for c in
+                    (course_list.get_json() or {}).get("courses", [])),
+        )
+
+        course_update = client.put(
+            f"/api/admin/courses/{course_id}",
+            json={"name": "Updated M3 Course", "description": "Updated description"},
+            headers=admin_headers,
+        )
+        check(
+            "update course",
+            course_update.status_code == 200
+            and (course_update.get_json() or {}).get("course", {}).get("name")
+            == "Updated M3 Course",
+        )
+
+        # Examination CRUD and validation.
+        bad_exam = client.post(
+            "/api/admin/examinations",
+            json={
+                "course_id": course_id,
+                "name": "Invalid exam",
+                "exam_type": "not-a-type",
+                "duration_minutes": 30,
+                "max_marks": 100,
+            },
+            headers=admin_headers,
+        )
+        check("reject invalid examination type", bad_exam.status_code == 400)
+
+        bad_duration = client.post(
+            "/api/admin/examinations",
+            json={
+                "course_id": course_id,
+                "name": "Invalid duration",
+                "exam_type": "viva",
+                "duration_minutes": 0,
+                "max_marks": 100,
+            },
+            headers=admin_headers,
+        )
+        check("reject non-positive examination duration", bad_duration.status_code == 400)
+
+        exam_response = client.post(
+            "/api/admin/examinations",
+            json={
+                "course_id": course_id,
+                "name": "M3 Practical Examination",
+                "exam_type": "practical",
+                "duration_minutes": 30,
+                "max_marks": 100,
+                "status": "slot_creation",
+                "instructions": "M3 isolated test",
+            },
+            headers=admin_headers,
+        )
+        exam_data = exam_response.get_json() or {}
+        exam = exam_data.get("examination") or {}
+        exam_id = exam.get("id")
+        check(
+            "create examination",
+            exam_response.status_code == 201
+            and exam.get("status") == "slot_creation",
+        )
+
+        exam_list = client.get("/api/admin/examinations", headers=admin_headers)
+        check(
+            "list examinations",
+            exam_list.status_code == 200
+            and any(e.get("id") == exam_id for e in
+                    (exam_list.get_json() or {}).get("examinations", [])),
+        )
+
+        exam_update = client.put(
+            f"/api/admin/examinations/{exam_id}",
+            json={"name": "Updated M3 Practical Examination", "max_marks": 80},
+            headers=admin_headers,
+        )
+        check(
+            "update examination",
+            exam_update.status_code == 200
+            and (exam_update.get_json() or {}).get("examination", {}).get("max_marks") == 80,
+        )
+
+        invalid_status = client.post(
+            f"/api/admin/examinations/{exam_id}/status",
+            json={"status": "unknown"},
+            headers=admin_headers,
+        )
+        check("reject invalid examination status", invalid_status.status_code == 400)
+
+        status_update = client.post(
+            f"/api/admin/examinations/{exam_id}/status",
+            json={"status": "booking_open"},
+            headers=admin_headers,
+        )
+        check(
+            "change examination status",
+            status_update.status_code == 200
+            and (status_update.get_json() or {}).get("examination", {}).get("status")
+            == "booking_open",
+        )
+
+        # Rubric CRUD and validation.
+        bad_rubric = client.post(
+            f"/api/admin/examinations/{exam_id}/rubrics",
+            json={"criterion_name": "Invalid marks", "max_marks": 0},
+            headers=admin_headers,
+        )
+        check("reject non-positive rubric marks", bad_rubric.status_code == 400)
+
+        rubric_response = client.post(
+            f"/api/admin/examinations/{exam_id}/rubrics",
+            json={
+                "criterion_name": "Technical knowledge",
+                "max_marks": 40,
+                "weightage": 1.0,
+                "description": "M3 test criterion",
+            },
+            headers=admin_headers,
+        )
+        rubric_data = rubric_response.get_json() or {}
+        rubric_id = (rubric_data.get("rubric") or {}).get("id")
+        check("create rubric", rubric_response.status_code == 201 and bool(rubric_id))
+
+        rubric_list = client.get(
+            f"/api/admin/examinations/{exam_id}/rubrics",
+            headers=admin_headers,
+        )
+        check(
+            "list rubrics",
+            rubric_list.status_code == 200
+            and any(r.get("id") == rubric_id for r in
+                    (rubric_list.get_json() or {}).get("rubrics", [])),
+        )
+
+        rubric_update = client.put(
+            f"/api/admin/rubrics/{rubric_id}",
+            json={"criterion_name": "Updated technical knowledge", "max_marks": 35},
+            headers=admin_headers,
+        )
+        check(
+            "update rubric",
+            rubric_update.status_code == 200
+            and (rubric_update.get_json() or {}).get("rubric", {}).get("max_marks") == 35,
+        )
+
+        # Examiner management and assignments.
+        examiner_list = client.get("/api/admin/examiners", headers=admin_headers)
+        check(
+            "list examiners",
+            examiner_list.status_code == 200
+            and len((examiner_list.get_json() or {}).get("examiners", [])) >= 2,
+        )
+
+        examiner_create = client.post(
+            "/api/admin/examiners",
+            json={
+                "email": "new-examiner@m3.test",
+                "full_name": "New M3 Examiner",
+                "password": "Valid@123",
+                "department": "Mechanical",
+            },
+            headers=admin_headers,
+        )
+        new_examiner = (examiner_create.get_json() or {}).get("examiner") or {}
+        new_examiner_id = new_examiner.get("id")
+        check("create examiner", examiner_create.status_code == 201 and bool(new_examiner_id))
+
+        examiner_update = client.put(
+            f"/api/admin/examiners/{new_examiner_id}",
+            json={"full_name": "Updated M3 Examiner", "status": "inactive"},
+            headers=admin_headers,
+        )
+        check(
+            "update examiner",
+            examiner_update.status_code == 200
+            and (examiner_update.get_json() or {}).get("examiner", {}).get("status")
+            == "inactive",
+        )
+
+        assignment_response = client.post(
+            f"/api/admin/examinations/{exam_id}/assignments",
+            json={"examiner_id": examiner_id},
+            headers=admin_headers,
+        )
+        assignment = (assignment_response.get_json() or {}).get("assignment") or {}
+        assignment_id = assignment.get("id")
+        check("assign examiner to examination", assignment_response.status_code == 201)
+
+        duplicate_assignment = client.post(
+            f"/api/admin/examinations/{exam_id}/assignments",
+            json={"examiner_id": examiner_id},
+            headers=admin_headers,
+        )
+        check("reject duplicate examiner assignment", duplicate_assignment.status_code == 400)
+
+        assignment_list = client.get(
+            f"/api/admin/examinations/{exam_id}/assignments",
+            headers=admin_headers,
+        )
+        check(
+            "list examination assignments",
+            assignment_list.status_code == 200
+            and len((assignment_list.get_json() or {}).get("assignments", [])) == 1,
+        )
+
+        # Seed isolated slot and booking records for admin listing/search/rescheduling.
+        slot = ExamSlot(
+            examination_id=exam_id,
+            examiner_id=examiner_id,
+            slot_date=date(2030, 1, 15),
+            start_time=time(10, 0),
+            end_time=time(10, 30),
+            max_capacity=1,
+            available_seats=0,
+            status="full",
+        )
+        target_slot = ExamSlot(
+            examination_id=exam_id,
+            examiner_id=examiner2_id,
+            slot_date=date(2030, 1, 15),
+            start_time=time(11, 0),
+            end_time=time(11, 30),
+            max_capacity=1,
+            available_seats=1,
+            status="available",
+        )
+        db.session.add_all([slot, target_slot])
+        db.session.commit()
+
+        booking = Booking(student_id=student_id, slot_id=slot.id, status="booked")
+        db.session.add(booking)
+        db.session.commit()
+        booking_id = booking.id
+        slot_id = slot.id
+        target_slot_id = target_slot.id
+
+        slots_response = client.get("/api/admin/slots", headers=admin_headers)
+        check(
+            "admin can view all slots",
+            slots_response.status_code == 200
+            and any(s.get("id") == slot_id for s in
+                    (slots_response.get_json() or {}).get("slots", [])),
+        )
+
+        bookings_response = client.get("/api/admin/bookings", headers=admin_headers)
+        check(
+            "admin can view bookings",
+            bookings_response.status_code == 200
+            and any(b.get("id") == booking_id for b in
+                    (bookings_response.get_json() or {}).get("bookings", [])),
+        )
+
+        # Search coverage for all four supported entity types.
+        search_all = client.get(
+            "/api/admin/search?q=M3&type=all",
+            headers=admin_headers,
+        )
+        search_data = search_all.get_json() or {}
+        check("search endpoint", search_all.status_code == 200)
+        check(
+            "search includes all four entity groups",
+            all(k in search_data for k in
+                ("students", "examiners", "examinations", "bookings")),
+        )
+
+        search_student = client.get(
+            "/api/admin/search?q=M3 Student&type=students",
+            headers=admin_headers,
+        )
+        check(
+            "search students",
+            search_student.status_code == 200
+            and bool((search_student.get_json() or {}).get("students")),
+        )
+
+        search_examiner = client.get(
+            "/api/admin/search?q=M3 Examiner&type=examiners",
+            headers=admin_headers,
+        )
+        check(
+            "search examiners",
+            search_examiner.status_code == 200
+            and bool((search_examiner.get_json() or {}).get("examiners")),
+        )
+
+        search_exam = client.get(
+            "/api/admin/search?q=Updated M3 Practical&type=examinations",
+            headers=admin_headers,
+        )
+        check(
+            "search examinations",
+            search_exam.status_code == 200
+            and bool((search_exam.get_json() or {}).get("examinations")),
+        )
+
+        search_booking = client.get(
+            "/api/admin/search?q=M3 Student&type=bookings",
+            headers=admin_headers,
+        )
+        check(
+            "search bookings",
+            search_booking.status_code == 200
+            and bool((search_booking.get_json() or {}).get("bookings")),
+        )
+
+        missing_search = client.get("/api/admin/search", headers=admin_headers)
+        check("search requires a query", missing_search.status_code == 400)
+
+        # Reschedule and examiner reassignment use the same target-slot operation.
+        invalid_target = client.post(
+            f"/api/admin/bookings/{booking_id}/reschedule",
+            json={"slot_id": 999999},
+            headers=admin_headers,
+        )
+        check("reschedule rejects missing target slot", invalid_target.status_code == 404)
+
+        reschedule_response = client.post(
+            f"/api/admin/bookings/{booking_id}/reschedule",
+            json={"slot_id": target_slot_id},
+            headers=admin_headers,
+        )
+        check(
+            "reschedule booking to another examiner slot",
+            reschedule_response.status_code == 200
+            and (reschedule_response.get_json() or {}).get("booking", {}).get("slot_id")
+            == target_slot_id,
+            (reschedule_response.get_json() or {}).get("error", ""),
+        )
+
+        # Result publication.
+        publish_response = client.post(
+            f"/api/admin/examinations/{exam_id}/publish",
+            headers=admin_headers,
+        )
+        check(
+            "publish examination results",
+            publish_response.status_code == 200
+            and (publish_response.get_json() or {}).get("examination", {}).get("results_published")
+            is True,
+        )
+
+        # Delete rubric, assignment, exam, and course in dependency-safe order.
+        rubric_delete = client.delete(
+            f"/api/admin/rubrics/{rubric_id}",
+            headers=admin_headers,
+        )
+        check("delete rubric", rubric_delete.status_code == 200)
+
+        assignment_delete = client.delete(
+            f"/api/admin/assignments/{assignment_id}",
+            headers=admin_headers,
+        )
+        check("remove examiner assignment", assignment_delete.status_code == 200)
+
+        # M3: verify SQLite foreign-key enforcement.
+        with db.engine.connect() as connection:
+            foreign_keys_enabled = connection.exec_driver_sql(
+                "PRAGMA foreign_keys"
+            ).scalar()
+
+        check(
+            "SQLite foreign-key enforcement enabled",
+            foreign_keys_enabled == 1,
+            f"PRAGMA foreign_keys={foreign_keys_enabled}",
+        )
+
+        # Examination with a booking must retain its complete history.
+        protected_exam_delete = client.delete(
+            f"/api/admin/examinations/{exam_id}",
+            headers=admin_headers,
+        )
+        check(
+            "prevent deleting examination with booking history",
+            protected_exam_delete.status_code == 400,
+            (protected_exam_delete.get_json() or {}).get("error", ""),
+        )
+
+        # An examination without bookings can still be deleted.
+        unused_exam = Examination(
+            course_id=course_id,
+            name="M3 Unused Examination",
+            exam_type="oral",
+            duration_minutes=30,
+            max_marks=100,
+        )
+        db.session.add(unused_exam)
+        db.session.commit()
+        unused_exam_id = unused_exam.id
+
+        unused_exam_delete = client.delete(
+            f"/api/admin/examinations/{unused_exam_id}",
+            headers=admin_headers,
+        )
+        check(
+            "delete examination without booking history",
+            unused_exam_delete.status_code == 200,
+            (unused_exam_delete.get_json() or {}).get("error", ""),
+        )
+
+        # The exam has slots/bookings, so leave it in the temporary database.
+        # Verify the course guard rather than deleting linked data.
+        linked_course_delete = client.delete(
+            f"/api/admin/courses/{course_id}",
+            headers=admin_headers,
+        )
+        check("prevent deleting course with examinations", linked_course_delete.status_code == 400)
+
+        # Create and delete an unused course to cover successful deletion.
+        unused_course = client.post(
+            "/api/admin/courses",
+            json={"code": "M3-DELETE", "name": "Temporary Delete Course"},
+            headers=admin_headers,
+        )
+        unused_course_id = ((unused_course.get_json() or {}).get("course") or {}).get("id")
+        unused_delete = client.delete(
+            f"/api/admin/courses/{unused_course_id}",
+            headers=admin_headers,
+        )
+        check("delete unused course", unused_delete.status_code == 200)
+
+        # Recheck dashboard counts after the test fixtures were created.
+        final_dashboard = client.get("/api/admin/dashboard", headers=admin_headers)
+        final_totals = (final_dashboard.get_json() or {}).get("totals", {})
+        check(
+            "dashboard counts reflect created M3 records",
+            final_dashboard.status_code == 200
+            and final_totals.get("courses", 0) >= 1
+            and final_totals.get("examinations", 0) >= 1
+            and final_totals.get("students", 0) >= 1
+            and final_totals.get("examiners", 0) >= 2
+            and final_totals.get("slots", 0) >= 2
+            and final_totals.get("bookings", 0) >= 1,
+            str(final_totals),
+        )
+
+finally:
+    with app.app_context():
+        db.session.remove()
+        db.engine.dispose()
+    temp_dir.cleanup()
+
+passed = sum(1 for ok, _ in results if ok)
+failed = len(results) - passed
+print(f"\nM3 ADMIN ACCEPTANCE: {passed} passed, {failed} failed")
+sys.exit(0 if failed == 0 else 1)

@@ -53,6 +53,7 @@ def create_app():
         return jsonify({"status": "ok", "cache": redis_status()})
 
     with app.app_context():
+        _register_sqlite_foreign_keys()
         db.create_all()
         ensure_admin()
         if Config.SEED_DEMO:
@@ -95,3 +96,20 @@ def _register_cache_invalidation():
         invalidate_app_cache()
 
     _CACHE_LISTENER = True
+
+
+def _register_sqlite_foreign_keys():
+    """Enable SQLite foreign-key enforcement for every pooled connection."""
+    engine = db.engine
+
+    if engine.dialect.name != "sqlite":
+        return
+
+    def _enable_foreign_keys(dbapi_connection, connection_record):
+        cursor = dbapi_connection.cursor()
+        try:
+            cursor.execute("PRAGMA foreign_keys=ON")
+        finally:
+            cursor.close()
+
+    event.listen(engine, "connect", _enable_foreign_keys)
