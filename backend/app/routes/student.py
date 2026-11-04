@@ -1,10 +1,15 @@
-from flask import Blueprint, g, jsonify, request
+from flask import Blueprint, g, jsonify, request, send_file
 from sqlalchemy import or_
 
 from app.auth import roles_required
 from app.cache import cache_get, cache_set
-from app.models import Booking, ExamSlot, Examination
+from app.models import Booking, ExamSlot, Examination, ExportJob, db
 from app.services.booking_service import book_slot, cancel_booking
+from app.services.export_service import (
+    STUDENT_EXPORT_TYPE,
+    create_student_export_job,
+    resolve_export_path,
+)
 from app.services.rules import can_book, can_cancel_booking
 
 student_bp = Blueprint("student", __name__)
@@ -160,3 +165,70 @@ def search():
         or_(Examination.name.ilike(like), Examination.exam_type.ilike(like), Examination.instructions.ilike(like)),
     ).all()
     return jsonify({"examinations": [e.to_dict() for e in exams]})
+
+
+
+@student_bp.post("/exports")
+@roles_required("student")
+def request_student_export():
+    job, error = create_student_export_job(g.current_user)
+    if error:
+        return jsonify({"error": error}), 400
+
+    from app.tasks.jobs import run_csv_export
+
+    try:
+        task = run_csv_export.delay(job.id)
+    except Exception:
+        job.status = "failed"
+        job.error_message = "Could not queue export job."
+        db.session.commit()
+        return jsonify({"error": "Could not queue CSV export. Is Redis running?"}), 503
+
+    return jsonify({
+        "message": "Student history export queued.",
+        "job": job.to_dict(),
+        "task_id": task.id,
+    }), 202
+
+
+@student_bp.get("/exports/<int:job_id>")
+@roles_required("student")
+def student_export_status(job_id):
+    job = db.session.get(ExportJob, job_id)
+
+    if (
+        job is None
+        or job.requested_by != g.current_user.id
+        or job.export_type != STUDENT_EXPORT_TYPE
+    ):
+        return jsonify({"error": "Export job not found."}), 404
+
+    return jsonify({"job": job.to_dict()})
+
+
+@student_bp.get("/exports/<int:job_id>/download")
+@roles_required("student")
+def download_student_export(job_id):
+    job = db.session.get(ExportJob, job_id)
+
+    if (
+        job is None
+        or job.requested_by != g.current_user.id
+        or job.export_type != STUDENT_EXPORT_TYPE
+    ):
+        return jsonify({"error": "Export job not found."}), 404
+
+    if job.status != "completed":
+        return jsonify({"error": "Export is not ready."}), 400
+
+    path = resolve_export_path(job)
+    if path is None:
+        return jsonify({"error": "Export file is not available."}), 404
+
+    return send_file(
+        path,
+        as_attachment=True,
+        download_name=f"student-history-{job.id}.csv",
+        mimetype="text/csv",
+    )

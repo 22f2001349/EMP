@@ -7,6 +7,29 @@ from app.models import Booking, Evaluation, Examination, ExportJob, User, db
 from config import Config
 
 ALLOWED_EXPORT_TYPES = ("bookings", "evaluations", "examinations")
+STUDENT_EXPORT_TYPE = "student_history"
+
+
+def _safe_csv_cell(value):
+    """Prevent spreadsheet formula execution in exported text fields."""
+    if value is None:
+        return ""
+    if isinstance(value, str) and value.lstrip().startswith(("=", "+", "-", "@")):
+        return "'" + value
+    return value
+
+
+def create_student_export_job(student):
+    if student.role != "student":
+        return None, "Only students can export examination history."
+    job = ExportJob(
+        requested_by=student.id,
+        export_type=STUDENT_EXPORT_TYPE,
+        status="pending",
+    )
+    db.session.add(job)
+    db.session.commit()
+    return job, None
 
 
 def create_export_job(admin_user, export_type):
@@ -41,7 +64,58 @@ def run_export_job(job_id):
     try:
         with path.open("w", newline="", encoding="utf-8") as handle:
             writer = csv.writer(handle)
-            if job.export_type == "bookings":
+            if job.export_type == STUDENT_EXPORT_TYPE:
+                requester = db.session.get(User, job.requested_by)
+                if requester is None or requester.role != "student":
+                    raise ValueError("Invalid student export requester.")
+
+                writer.writerow([
+                    "Student ID",
+                    "Examination Name",
+                    "Course",
+                    "Examination Date",
+                    "Examiner",
+                    "Marks Obtained",
+                    "Booking Status",
+                ])
+
+                bookings = (
+                    Booking.query
+                    .filter_by(student_id=requester.id)
+                    .order_by(Booking.id)
+                    .all()
+                )
+
+                for booking in bookings:
+                    slot = booking.slot
+                    exam = slot.examination if slot else None
+                    examiner = slot.examiner if slot else None
+                    evaluation = booking.evaluation
+
+                    marks = ""
+                    if (
+                        exam is not None
+                        and exam.results_published
+                        and evaluation is not None
+                    ):
+                        marks = evaluation.total_marks
+
+                    writer.writerow([
+                        requester.id,
+                        _safe_csv_cell(exam.name if exam else ""),
+                        _safe_csv_cell(
+                            exam.course.code if exam and exam.course else ""
+                        ),
+                        slot.slot_date.isoformat()
+                        if slot and slot.slot_date else "",
+                        _safe_csv_cell(
+                            examiner.full_name if examiner else ""
+                        ),
+                        marks,
+                        booking.status,
+                    ])
+
+            elif job.export_type == "bookings":
                 writer.writerow(
                     [
                         "booking_id",
