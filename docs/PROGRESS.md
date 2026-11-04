@@ -882,3 +882,86 @@ stored slot date/time values as UTC without timezone
 information. This convention requires review.
 
 Full M4 + M6 milestone acceptance remains pending.
+
+## M3 + M4/M6 Result Publication Safeguard (2026-11-04)
+
+### Problem identified
+The administrator publication endpoint previously
+allowed results to be published without validating
+whether examination slots had ended or whether any
+submitted evaluations existed.
+
+### Correction implemented
+Updated backend/app/routes/admin.py.
+
+- Administrator-only authorization remains in place.
+- Publication requires at least one non-cancelled slot.
+- All non-cancelled examination slots must have
+  reached their scheduled end time.
+- Publication requires at least one submitted
+  evaluation belonging to a non-cancelled booking
+  in a non-cancelled slot for that examination.
+- Invalid publication attempts return HTTP 400.
+- Rejected requests leave results_published unchanged.
+- Eligible publication continues to succeed.
+
+### Regression testing
+Updated:
+- backend/scripts/verify_admin_m3.py
+- backend/scripts/verify_m4_m6_acceptance.py
+
+M3 now verifies:
+- Future-slot publication is rejected.
+- Rejected publication preserves unpublished state.
+- Publication without submitted evaluations is rejected.
+- Empty-publication rejection preserves unpublished state.
+- Valid publication succeeds using an evaluation
+  created in the temporary acceptance database.
+
+M4/M6 now verifies:
+- Publication is rejected while another examination
+  slot is still scheduled for the future.
+- Rejected publication preserves unpublished state.
+- Publication succeeds after the remaining slot
+  is moved into the past in the disposable test fixture.
+
+The M3 fixture removes its temporary evaluation after
+the successful-publication assertion to preserve the
+existing deletion-test sequence.
+
+### Complete automated verification
+- M3 admin acceptance: 52 passed.
+- M4 + M6 acceptance: 76 passed.
+- Slot validation: 12 passed.
+- JWT authentication: 30 passed.
+- Admin validation: 15 passed.
+- Background jobs: 23 passed.
+
+Total: 208 passed, 0 failed.
+
+All six suites were executed successfully in their
+previously verified isolated test environments.
+This is not live deployment verification.
+
+### Remaining publication and lifecycle decisions
+- Determine whether every non-cancelled booking must
+  be evaluated before results can be published.
+- Decide whether evaluations must become immutable
+  after publication.
+- Define behavior for repeated publication attempts.
+- Determine whether slot completion requires all
+  applicable student evaluations.
+- Standardize slot timezone and date interpretation.
+- Implement secure examiner credential email delivery.
+- Complete final integration and deployment checks.
+
+The current publication rule permits partial results
+provided that all non-cancelled slots have ended and
+at least one eligible submitted evaluation exists.
+
+The timing comparisons currently interpret stored
+slot date/time values as naive UTC values.
+A consistent timezone policy remains outstanding.
+
+This checkpoint does not constitute complete
+M4 + M6 milestone sign-off.

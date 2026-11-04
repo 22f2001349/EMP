@@ -252,6 +252,46 @@ def set_exam_status(exam_id):
 @roles_required("admin")
 def publish_results(exam_id):
     exam = Examination.query.get_or_404(exam_id)
+
+    active_slots = [
+        slot for slot in exam.slots
+        if slot.status != "cancelled"
+    ]
+    if not active_slots:
+        return jsonify({
+            "error": "Cannot publish results without active examination slots."
+        }), 400
+
+    now = datetime.utcnow()
+    if any(
+        datetime.combine(slot.slot_date, slot.end_time) > now
+        for slot in active_slots
+    ):
+        return jsonify({
+            "error": (
+                "Results cannot be published before all scheduled "
+                "examination slots have ended."
+            )
+        }), 400
+
+    existing_evaluation = (
+        db.session.query(Evaluation.id)
+        .join(Booking, Booking.id == Evaluation.booking_id)
+        .join(ExamSlot, ExamSlot.id == Booking.slot_id)
+        .filter(
+            ExamSlot.examination_id == exam_id,
+            ExamSlot.status != "cancelled",
+            Booking.status != "cancelled",
+            Evaluation.status == "submitted",
+        )
+        .first()
+    )
+
+    if existing_evaluation is None:
+        return jsonify({
+            "error": "Results cannot be published without submitted evaluations."
+        }), 400
+
     exam.results_published = True
     db.session.commit()
     return jsonify({"message": "Results published.", "examination": exam.to_dict()})

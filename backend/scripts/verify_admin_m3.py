@@ -5,7 +5,7 @@ Uses a temporary SQLite database. Does not use the project database or Redis.
 import os
 import sys
 import tempfile
-from datetime import date, time
+from datetime import date, time, datetime, timedelta
 from pathlib import Path
 
 BACKEND_DIR = Path(__file__).resolve().parent.parent
@@ -25,6 +25,8 @@ from app.models import (
     ExamAssignment,
     ExamSlot,
     Examination,
+    Evaluation,
+    EvaluationItem,
     Rubric,
     User,
     db,
@@ -474,7 +476,64 @@ try:
             (reschedule_response.get_json() or {}).get("error", ""),
         )
 
-        # Result publication.
+        # Future examination slots must block publication.
+        future_publish = client.post(
+            f"/api/admin/examinations/{exam_id}/publish",
+            headers=admin_headers,
+        )
+        future_error = (future_publish.get_json() or {}).get("error", "")
+        check(
+            "reject publication while future slots exist",
+            future_publish.status_code == 400
+            and "scheduled" in future_error,
+        )
+        check(
+            "future publication rejection preserves unpublished state",
+            db.session.get(Examination, exam_id).results_published is False,
+        )
+
+        # Move only the isolated test slots into the past.
+        finished_day = (datetime.utcnow() - timedelta(days=1)).date()
+        db.session.get(ExamSlot, slot_id).slot_date = finished_day
+        db.session.get(ExamSlot, target_slot_id).slot_date = finished_day
+        db.session.commit()
+
+        # A finished examination with no evaluations must still
+        # remain unpublished.
+        empty_publish = client.post(
+            f"/api/admin/examinations/{exam_id}/publish",
+            headers=admin_headers,
+        )
+        empty_error = (empty_publish.get_json() or {}).get("error", "")
+        check(
+            "reject publication without submitted evaluations",
+            empty_publish.status_code == 400
+            and "evaluations" in empty_error,
+        )
+        check(
+            "empty publication rejection preserves unpublished state",
+            db.session.get(Examination, exam_id).results_published is False,
+        )
+
+        # Restore the M3 successful-publication scenario.
+        # Create an evaluation only in this disposable database.
+        fixture_evaluation = Evaluation(
+            booking_id=booking_id,
+            student_id=student_id,
+            examiner_id=examiner2_id,
+            total_marks=0,
+            remarks="M3 publication acceptance fixture",
+            status="submitted",
+        )
+        db.session.add(fixture_evaluation)
+        db.session.flush()
+        db.session.add(EvaluationItem(
+            evaluation_id=fixture_evaluation.id,
+            rubric_id=rubric_id,
+            marks_awarded=0,
+        ))
+        db.session.commit()
+
         publish_response = client.post(
             f"/api/admin/examinations/{exam_id}/publish",
             headers=admin_headers,
@@ -482,9 +541,15 @@ try:
         check(
             "publish examination results",
             publish_response.status_code == 200
-            and (publish_response.get_json() or {}).get("examination", {}).get("results_published")
-            is True,
+            and (publish_response.get_json() or {})
+            .get("examination", {})
+            .get("results_published") is True,
         )
+
+        # Remove only the evaluation created for this test,
+        # preserving the original M3 deletion test sequence.
+        db.session.delete(fixture_evaluation)
+        db.session.commit()
 
         # Delete rubric, assignment, exam, and course in dependency-safe order.
         rubric_delete = client.delete(

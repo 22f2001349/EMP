@@ -368,6 +368,31 @@ with tempfile.TemporaryDirectory(prefix="emp-m4-m6-acceptance-") as directory:
         expect_status(request("POST", f"/api/admin/examinations/{exam_id}/publish",
                               student1_token),
                       403, "M6 student cannot publish results")
+        # Another student still has a future examination slot.
+        # Publishing now must fail without changing publication state.
+        early_data = expect_status(
+            request(
+                "POST",
+                f"/api/admin/examinations/{exam_id}/publish",
+                admin_token
+            ),
+            400,
+            "M6 publication blocked by future examination slot"
+        )
+        check(
+            "M6 rejected publication preserves unpublished state",
+            "scheduled" in early_data.get("error", "")
+            and db.session.get(Examination, exam_id).results_published is False
+        )
+
+        # Simulate the second slot having finished.
+        # The first slot and its evaluation are already completed.
+        # Only the disposable acceptance-test database is changed.
+        db.session.get(ExamSlot, slot2_id).slot_date = (
+            datetime.utcnow() - timedelta(days=1)
+        ).date()
+        db.session.commit()
+
         data = expect_status(request("POST", f"/api/admin/examinations/{exam_id}/publish",
                                      admin_token), 200, "M6 admin publishes examination results")
         check("M6 result marked published",
