@@ -1,8 +1,13 @@
+import logging
+import smtplib
+from email.mime.text import MIMEText
 from calendar import monthrange
+from pathlib import Path
 from datetime import datetime
+from html import escape
 from statistics import mean
 
-from app.models import Booking, Course, Evaluation, Examination, User
+from app.models import Booking, Course, Evaluation, Examination, ExamSlot, User
 from config import Config
 
 
@@ -24,6 +29,31 @@ def collect_monthly_stats(year=None, month=None):
     start, end = _month_bounds(year, month)
 
     exams = Examination.query.all()
+
+    # Count actual completed examination slots within the report month.
+    completed_slots = (
+        ExamSlot.query
+        .filter(
+            ExamSlot.slot_date >= start.date(),
+            ExamSlot.slot_date <= end.date(),
+            ExamSlot.status == "completed",
+        )
+        .all()
+    )
+    conducted_exam_ids = {
+        slot.examination_id for slot in completed_slots
+    }
+    participant_ids = {
+        booking.student_id
+        for slot in completed_slots
+        for booking in slot.bookings
+        if booking.status == "completed"
+    }
+    involved_examiner_ids = {
+        slot.examiner_id for slot in completed_slots
+        if slot.examiner_id is not None
+    }
+
     bookings = Booking.query.filter(Booking.booked_at >= start, Booking.booked_at <= end).all()
     evaluations = Evaluation.query.filter(
         Evaluation.evaluated_at >= start, Evaluation.evaluated_at <= end
@@ -78,6 +108,9 @@ def collect_monthly_stats(year=None, month=None):
         "totals": {
             "courses": Course.query.count(),
             "examinations": len(exams),
+            "examinations_conducted": len(conducted_exam_ids),
+            "participants": len(participant_ids),
+            "examiners_involved": len(involved_examiner_ids),
             "students": User.query.filter_by(role="student").count(),
             "bookings_in_period": len(bookings),
             "cancellations_in_period": sum(1 for b in bookings if b.status == "cancelled"),
@@ -91,12 +124,12 @@ def collect_monthly_stats(year=None, month=None):
 
 def render_monthly_html(stats):
     rows = "".join(
-        f"<tr><td>{e['id']}</td><td>{e['name']}</td><td>{e['type']}</td>"
+        f"<tr><td>{e['id']}</td><td>{escape(str(e['name']))}</td><td>{escape(str(e['type']))}</td>"
         f"<td>{e['bookings']}</td><td>{e['evaluations']}</td><td>{e['average']}</td></tr>"
         for e in stats["examinations"]
     )
     ranks = "".join(
-        f"<tr><td>{r['rank']}</td><td>{r['name']}</td><td>{r['email']}</td>"
+        f"<tr><td>{r['rank']}</td><td>{escape(str(r['name']))}</td><td>{escape(str(r['email']))}</td>"
         f"<td>{r['attempts']}</td><td>{r['average']}</td><td>{r['total']}</td></tr>"
         for r in stats["ranking"]
     )
@@ -111,6 +144,9 @@ td,th{{border:1px solid #ccc;padding:6px;text-align:left}}</style></head>
 <ul>
 <li>Courses: {t['courses']}</li>
 <li>Examinations: {t['examinations']}</li>
+<li>Examinations conducted this month: {t['examinations_conducted']}</li>
+<li>Participants this month: {t['participants']}</li>
+<li>Examiners involved this month: {t['examiners_involved']}</li>
 <li>Students: {t['students']}</li>
 <li>Bookings in period: {t['bookings_in_period']}</li>
 <li>Cancellations in period: {t['cancellations_in_period']}</li>
@@ -125,6 +161,55 @@ td,th{{border:1px solid #ccc;padding:6px;text-align:left}}</style></head>
 <tbody>{ranks}</tbody></table>
 </body></html>
 """
+
+
+
+log = logging.getLogger(__name__)
+
+
+def send_monthly_report_email(result):
+    """Email the generated monthly HTML report to the administrator."""
+    if not Config.SMTP_HOST:
+        return {"status": "skipped_no_smtp"}
+
+    recipient = (
+        Config.ADMIN_NOTIFY_EMAIL or Config.ADMIN_EMAIL or ""
+    ).strip()
+
+    if not recipient:
+        return {"status": "skipped_no_recipient"}
+
+    try:
+        html = Path(result["path"]).read_text(encoding="utf-8")
+        stats = result["stats"]
+
+        message = MIMEText(html, "html", "utf-8")
+        message["Subject"] = (
+            f"EMP Monthly Examination Report "
+            f"{stats['year']:04d}-{stats['month']:02d}"
+        )
+        message["From"] = Config.SMTP_FROM
+        message["To"] = recipient
+
+        with smtplib.SMTP(
+            Config.SMTP_HOST,
+            Config.SMTP_PORT,
+            timeout=8,
+        ) as smtp:
+            smtp.starttls()
+            if Config.SMTP_USER:
+                smtp.login(Config.SMTP_USER, Config.SMTP_PASSWORD)
+            smtp.sendmail(
+                Config.SMTP_FROM,
+                [recipient],
+                message.as_string(),
+            )
+
+        return {"status": "sent"}
+
+    except Exception:
+        log.exception("Monthly report email delivery failed")
+        return {"status": "failed"}
 
 
 def write_monthly_report(year=None, month=None):

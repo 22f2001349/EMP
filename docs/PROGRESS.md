@@ -538,3 +538,46 @@ failure handling and relevant API behavior without resetting the database.
 After that, complete the remaining reminder, monthly report and CSV export
 acceptance checks. Update the corresponding official milestones only when
 their professor-defined requirements have been verified.
+
+## Milestone 7: Background Jobs Acceptance (2026-11-04)
+
+### Implemented
+- Redis broker and Celery worker integration.
+- Celery Beat daily reminder and monthly report schedules.
+- Student-triggered asynchronous examination-history CSV exports.
+- Student-specific CSV authorization and dashboard completion notification.
+- Recovery of the latest export across dashboard refresh/navigation.
+- Upcoming booked-examination reminders for active students, including
+  examination date, time, examiner, and instructions.
+- Individual student reminder emails through configured SMTP.
+- Monthly HTML reports with conducted examinations, distinct student
+  participants, and distinct examiners involved.
+- Monthly administrator report email delivery through configured SMTP.
+- Delivery statuses for successful, skipped, and failed email attempts.
+
+### Acceptance evidence
+- Real Celery Beat -> Redis -> worker dispatch verified for both
+  reminders and monthly reports using isolated test resources.
+- Reminder eligibility and individual email construction tested.
+- Monthly report statistics, HTML escaping, and email MIME content tested.
+- Student CSV export tested with a real Celery worker and in the browser.
+- Browser refresh recovery, navigation recovery, and actual booking
+  CSV download verified.
+- Final regression suite: 116 passed, 0 failed:
+  background jobs 23, JWT authentication 30, admin validation 15,
+  and admin milestone 3 tests 48.
+- Python syntax and git diff whitespace checks passed.
+
+### Configuration and remaining limitations
+- SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASSWORD, SMTP_FROM,
+  and ADMIN_NOTIFY_EMAIL require valid deployment configuration.
+- Real external SMTP inbox delivery has not been verified.
+  Email delivery tests used mocked SMTP connections.
+- With no SMTP_HOST, email delivery is explicitly skipped;
+  it must not be reported as successful.
+- The tested Beat schedules use Asia/Kolkata timezone; normal
+  schedule configuration was unchanged during integration testing.
+- A JWT signing-key length warning was observed in an isolated
+  admin validation test; review signing-secret strength before deployment.
+- Temporary acceptance databases and files were isolated from
+  the existing EMP production-like database.

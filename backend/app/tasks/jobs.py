@@ -16,10 +16,21 @@ def send_daily_reminders():
 
 @celery.task(name="app.tasks.jobs.generate_monthly_report")
 def generate_monthly_report(year=None, month=None):
-    from app.services.report_service import write_monthly_report
+    from app.services.report_service import (
+        send_monthly_report_email,
+        write_monthly_report,
+    )
 
-    result = run_with_app(write_monthly_report, year, month)
-    return {"filename": result["filename"], "stats": result["stats"]}
+    def _generate_and_deliver():
+        result = write_monthly_report(year, month)
+        delivery = send_monthly_report_email(result)
+        return {
+            "filename": result["filename"],
+            "stats": result["stats"],
+            "email_delivery": delivery,
+        }
+
+    return run_with_app(_generate_and_deliver)
 
 
 @celery.task(name="app.tasks.jobs.run_csv_export")

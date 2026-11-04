@@ -1,12 +1,13 @@
 import json
 import logging
 import smtplib
-from datetime import datetime
+from datetime import datetime, timedelta
+from zoneinfo import ZoneInfo
 from email.mime.text import MIMEText
 from urllib import request as urlrequest
 from urllib.error import URLError
 
-from app.models import ExamAssignment, ExamSlot, Examination, User
+from app.models import Booking, ExamAssignment, ExamSlot, Examination, User
 from app.services.booking_service import active_booking_for_exam
 from app.services.rules import can_book, can_create_slots
 from config import Config
@@ -32,6 +33,55 @@ def collect_reminder_payload():
                     "booking_end": exam.booking_end.isoformat() if exam.booking_end else None,
                 }
             )
+
+    # Remind students about booked examinations taking place tomorrow.
+    tomorrow = (
+        datetime.now(ZoneInfo("Asia/Kolkata")).date()
+        + timedelta(days=1)
+    )
+
+    upcoming_exam_reminders = []
+
+    upcoming_bookings = (
+        Booking.query
+        .join(ExamSlot, Booking.slot_id == ExamSlot.id)
+        .filter(
+            Booking.status == "booked",
+            ExamSlot.slot_date == tomorrow,
+        )
+        .order_by(Booking.id)
+        .all()
+    )
+
+    for booking in upcoming_bookings:
+        student = booking.student
+        slot = booking.slot
+
+        if not student or student.role != "student":
+            continue
+
+        if student.status != "active" or not student.email:
+            continue
+
+        exam = slot.examination
+        examiner = slot.examiner
+
+        if not exam:
+            continue
+
+        upcoming_exam_reminders.append({
+            "booking_id": booking.id,
+            "student_id": student.id,
+            "email": student.email,
+            "full_name": student.full_name,
+            "examination_id": exam.id,
+            "examination": exam.name,
+            "examination_date": slot.slot_date.isoformat(),
+            "start_time": slot.start_time.strftime("%H:%M"),
+            "end_time": slot.end_time.strftime("%H:%M"),
+            "examiner": examiner.full_name if examiner else "",
+            "instructions": exam.instructions or "",
+        })
 
     examiner_reminders = []
     for exam in Examination.query.filter_by(status="slot_creation").all():
@@ -59,9 +109,11 @@ def collect_reminder_payload():
     return {
         "generated_at": datetime.utcnow().isoformat(),
         "student_reminders": student_reminders,
+        "upcoming_exam_reminders": upcoming_exam_reminders,
         "examiner_reminders": examiner_reminders,
         "counts": {
             "students": len(student_reminders),
+            "upcoming_exams": len(upcoming_exam_reminders),
             "examiners": len(examiner_reminders),
         },
     }
@@ -117,12 +169,84 @@ def _send_email(payload):
         return f"failed:{exc}"
 
 
+
+def _send_upcoming_exam_emails(payload):
+    """Send each student their own upcoming examination reminder."""
+    reminders = payload.get("upcoming_exam_reminders", [])
+
+    if not reminders:
+        return {"status": "no_recipients", "sent": 0, "failed": 0}
+
+    if not Config.SMTP_HOST:
+        return {
+            "status": "skipped_no_smtp",
+            "sent": 0,
+            "failed": 0,
+        }
+
+    sent = 0
+    failed = 0
+
+    for reminder in reminders:
+        recipient = reminder.get("email", "").strip()
+        if not recipient:
+            failed += 1
+            continue
+
+        body = (
+            f"Hello {reminder['full_name']},\\n\\n"
+            "This is a reminder about your upcoming examination.\\n\\n"
+            f"Examination: {reminder['examination']}\\n"
+            f"Date: {reminder['examination_date']}\\n"
+            f"Start time: {reminder['start_time']} (IST)\\n"
+            f"End time: {reminder['end_time']} (IST)\\n"
+            f"Examiner: {reminder['examiner']}\\n"
+            f"Instructions: {reminder['instructions']}\\n"
+            f"Booking ID: {reminder['booking_id']}\\n\\n"
+            "Examination Management Portal"
+        )
+
+        message = MIMEText(body, "plain", "utf-8")
+        message["Subject"] = "EMP: Upcoming Examination Reminder"
+        message["From"] = Config.SMTP_FROM
+        message["To"] = recipient
+
+        try:
+            with smtplib.SMTP(
+                Config.SMTP_HOST,
+                Config.SMTP_PORT,
+                timeout=8,
+            ) as smtp:
+                smtp.starttls()
+                if Config.SMTP_USER:
+                    smtp.login(
+                        Config.SMTP_USER,
+                        Config.SMTP_PASSWORD,
+                    )
+                smtp.sendmail(
+                    Config.SMTP_FROM,
+                    [recipient],
+                    message.as_string(),
+                )
+            sent += 1
+        except Exception:
+            failed += 1
+            log.exception("Student examination reminder delivery failed")
+
+    return {
+        "status": "ok" if failed == 0 else "partial_failure",
+        "sent": sent,
+        "failed": failed,
+    }
+
+
 def send_daily_reminders():
     payload = collect_reminder_payload()
     result = {
         "log_file": _write_log(payload),
         "webhook": _post_webhook(payload),
         "email": _send_email(payload),
+        "upcoming_email": _send_upcoming_exam_emails(payload),
         "counts": payload["counts"],
     }
     return result
