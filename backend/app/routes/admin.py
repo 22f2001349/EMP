@@ -308,7 +308,12 @@ def list_rubrics(exam_id):
 @admin_bp.post("/examinations/<int:exam_id>/rubrics")
 @roles_required("admin")
 def create_rubric(exam_id):
-    Examination.query.get_or_404(exam_id)
+    exam = Examination.query.get_or_404(exam_id)
+    if exam.results_published:
+        return jsonify({
+            "error": "Published examination rubrics cannot be modified."
+        }), 400
+
     payload = request.get_json(silent=True) or {}
     missing = required_fields(payload, ["criterion_name", "max_marks"])
     if missing:
@@ -332,6 +337,11 @@ def create_rubric(exam_id):
 @roles_required("admin")
 def update_rubric(rubric_id):
     rubric = Rubric.query.get_or_404(rubric_id)
+    if rubric.examination.results_published:
+        return jsonify({
+            "error": "Published examination rubrics cannot be modified."
+        }), 400
+
     payload = request.get_json(silent=True) or {}
     if payload.get("criterion_name"):
         rubric.criterion_name = payload["criterion_name"].strip()
@@ -349,6 +359,11 @@ def update_rubric(rubric_id):
 @roles_required("admin")
 def delete_rubric(rubric_id):
     rubric = Rubric.query.get_or_404(rubric_id)
+    if rubric.examination.results_published:
+        return jsonify({
+            "error": "Published examination rubrics cannot be modified."
+        }), 400
+
     db.session.delete(rubric)
     db.session.commit()
     return jsonify({"message": "Rubric deleted."})

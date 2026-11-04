@@ -476,6 +476,43 @@ try:
             (reschedule_response.get_json() or {}).get("error", ""),
         )
 
+        # Rubric deletion must remain available before
+        # publication. Use a disposable criterion so the
+        # later evaluation fixture retains its real rubric.
+        removable_response = client.post(
+            f"/api/admin/examinations/{exam_id}/rubrics",
+            json={
+                "criterion_name": "Temporary deletion criterion",
+                "max_marks": 5,
+            },
+            headers=admin_headers,
+        )
+        removable_id = (
+            (removable_response.get_json() or {})
+            .get("rubric", {})
+            .get("id")
+        )
+
+        check(
+            "create disposable rubric before publication",
+            removable_response.status_code == 201
+            and bool(removable_id),
+        )
+
+        if removable_id:
+            removable_delete = client.delete(
+                f"/api/admin/rubrics/{removable_id}",
+                headers=admin_headers,
+            )
+            removable_deleted = (
+                removable_delete.status_code == 200
+                and db.session.get(Rubric, removable_id) is None
+            )
+        else:
+            removable_deleted = False
+
+        check("delete rubric", removable_deleted)
+
         # Future examination slots must block publication.
         future_publish = client.post(
             f"/api/admin/examinations/{exam_id}/publish",
@@ -551,13 +588,90 @@ try:
         db.session.delete(fixture_evaluation)
         db.session.commit()
 
-        # Delete rubric, assignment, exam, and course in dependency-safe order.
-        rubric_delete = client.delete(
+        # Published rubrics must remain immutable.
+        # Capture the stored values before rejected requests.
+        published_rubric = db.session.get(Rubric, rubric_id)
+        published_snapshot = published_rubric.to_dict()
+        published_count = Rubric.query.filter_by(
+            examination_id=exam_id
+        ).count()
+
+        blocked_create = client.post(
+            f"/api/admin/examinations/{exam_id}/rubrics",
+            json={
+                "criterion_name": "Late criterion",
+                "max_marks": 10,
+            },
+            headers=admin_headers,
+        )
+        check(
+            "reject rubric creation after publication",
+            blocked_create.status_code == 400
+            and "Published examination rubrics"
+            in (blocked_create.get_json() or {}).get("error", ""),
+        )
+
+        blocked_update = client.put(
+            f"/api/admin/rubrics/{rubric_id}",
+            json={
+                "criterion_name": "Unauthorized modification",
+                "max_marks": 1,
+                "weightage": 9,
+            },
+            headers=admin_headers,
+        )
+        check(
+            "reject rubric update after publication",
+            blocked_update.status_code == 400
+            and "Published examination rubrics"
+            in (blocked_update.get_json() or {}).get("error", ""),
+        )
+
+        blocked_delete = client.delete(
             f"/api/admin/rubrics/{rubric_id}",
             headers=admin_headers,
         )
-        check("delete rubric", rubric_delete.status_code == 200)
+        check(
+            "reject rubric deletion after publication",
+            blocked_delete.status_code == 400
+            and "Published examination rubrics"
+            in (blocked_delete.get_json() or {}).get("error", ""),
+        )
 
+        # Query the database afresh to verify no mutation.
+        db.session.expire_all()
+
+        unchanged_rubric = db.session.get(Rubric, rubric_id)
+
+        check(
+            "published rubric values remain unchanged",
+            unchanged_rubric is not None
+            and unchanged_rubric.to_dict() == published_snapshot,
+        )
+
+        check(
+            "published rubric count remains unchanged",
+            Rubric.query.filter_by(
+                examination_id=exam_id
+            ).count() == published_count,
+        )
+
+        published_list = client.get(
+            f"/api/admin/examinations/{exam_id}/rubrics",
+            headers=admin_headers,
+        )
+        check(
+            "published rubrics remain readable",
+            published_list.status_code == 200
+            and any(
+                item.get("id") == rubric_id
+                for item in
+                (published_list.get_json() or {}).get("rubrics", [])
+            ),
+        )
+
+        # Continue legacy assignment, examination and
+        # course deletion tests without deleting published rubrics.
         assignment_delete = client.delete(
             f"/api/admin/assignments/{assignment_id}",
             headers=admin_headers,

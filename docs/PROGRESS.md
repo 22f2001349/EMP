@@ -1039,3 +1039,72 @@ timing safeguards use naive UTC comparisons.
 The project still needs a consistent timezone policy.
 
 Final M4 + M6 milestone sign-off remains pending.
+
+## M3 Published Rubric Integrity Guard (2026-11-04)
+
+### Problem identified
+Administrators could create, modify or delete examination
+rubrics after results had been published.
+
+Published evaluation items reference rubric criteria.
+Changes to those criteria could compromise the integrity
+and interpretation of student results.
+
+### Correction implemented
+Updated backend/app/routes/admin.py.
+
+- Creating rubrics after publication returns HTTP 400.
+- Updating rubrics after publication returns HTTP 400.
+- Deleting rubrics after publication returns HTTP 400.
+- Existing rubric records remain unchanged.
+- Published rubric details remain readable.
+- Rubric creation and updates before publication
+  retain their existing behavior.
+- Valid rubric deletion before publication remains allowed.
+
+The three mutation endpoints now check the
+parent examination's results_published flag.
+
+### Regression testing
+Updated backend/scripts/verify_admin_m3.py.
+
+- Preserved the original rubric deletion check by
+  moving it before publication using a temporary
+  rubric in the isolated database.
+- Added verification that a disposable rubric can
+  be created before publication.
+- Verified published rubric creation is rejected.
+- Verified published rubric update is rejected.
+- Verified published rubric deletion is rejected.
+- Verified published rubric values are unchanged.
+- Verified published rubric count is unchanged.
+- Verified published rubrics remain readable.
+
+M3 acceptance increased from 52 to 59 checks.
+
+### Full backend regression
+- M3 admin acceptance: 59 passed.
+- M4 + M6 acceptance: 82 passed.
+- Slot validation: 12 passed.
+- JWT authentication: 30 passed.
+- Admin validation: 15 passed.
+- Background jobs: 23 passed.
+
+Total: 221 passed, 0 failed.
+
+All six isolated backend verification suites passed.
+This does not constitute live deployment verification.
+
+### Remaining integrity and lifecycle work
+- Decide whether all active bookings must be evaluated
+  before result publication.
+- Decide whether previously unevaluated students can
+  receive initial evaluations after publication.
+- Define behavior for repeated publication requests.
+- Decide whether slot completion requires evaluation
+  of all applicable bookings.
+- Standardize timezone handling.
+- Implement secure examiner credential email delivery.
+- Complete final integration and deployment checks.
+
+Final M4 + M6 milestone sign-off remains pending.
