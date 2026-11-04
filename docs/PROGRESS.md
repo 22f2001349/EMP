@@ -965,3 +965,77 @@ A consistent timezone policy remains outstanding.
 
 This checkpoint does not constitute complete
 M4 + M6 milestone sign-off.
+
+## M4 + M6 Published Evaluation Integrity Guard (2026-11-04)
+
+### Problem identified
+Previously, an examiner could resubmit an existing
+evaluation after examination results had been published.
+
+This could overwrite marks, remarks and rubric items
+that were already visible to students.
+
+### Correction implemented
+Updated backend/app/services/evaluation_service.py.
+
+- Preserved examiner ownership validation.
+- Preserved cancelled-booking protection.
+- Preserved examination end-time validation.
+- Existing evaluations can be corrected while
+  results remain unpublished.
+- Existing evaluations cannot be modified after
+  their examination results are published.
+- Rejected modifications return HTTP 400.
+- Rejected modifications do not overwrite marks,
+  remarks, rubric items or booking status.
+
+The current guard locks existing evaluations only.
+Creating an initial evaluation after partial publication
+remains permitted and requires a separate policy decision.
+
+### Regression testing
+Updated backend/scripts/verify_m4_m6_acceptance.py.
+
+Six new checks:
+- Unpublished evaluation correction accepted.
+- Corrected unpublished evaluation persisted.
+- Original unpublished evaluation restored.
+- Restored evaluation persisted.
+- Published evaluation correction rejected.
+- Published marks, remarks, rubric items and
+  booking status remained unchanged.
+
+The tests use an isolated temporary SQLite database.
+
+### Complete automated verification
+- M4 + M6 acceptance: 82 passed.
+- M3 admin acceptance: 52 passed.
+- Slot validation: 12 passed.
+- JWT authentication: 30 passed.
+- Admin validation: 15 passed.
+- Background jobs: 23 passed.
+
+Total: 214 passed, 0 failed.
+
+All six isolated backend suites passed.
+These checks do not constitute live deployment verification.
+
+### Remaining result-integrity work
+- Define whether previously unevaluated students may
+  receive initial evaluations after publication.
+- Prevent inappropriate rubric creation, modification
+  or deletion after results are published.
+- Decide whether every non-cancelled booking must
+  be evaluated before publication.
+- Define repeated publication behavior.
+- Decide whether slot completion requires all
+  applicable student evaluations.
+- Standardize timezone handling.
+- Implement secure examiner credential email delivery.
+- Complete final integration and deployment checks.
+
+The current evaluation, completion and publication
+timing safeguards use naive UTC comparisons.
+The project still needs a consistent timezone policy.
+
+Final M4 + M6 milestone sign-off remains pending.

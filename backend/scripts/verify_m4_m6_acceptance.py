@@ -349,6 +349,47 @@ with tempfile.TemporaryDirectory(prefix="emp-m4-m6-acceptance-") as directory:
               data.get("evaluation", {}).get("remarks") == "Excellent viva")
         check("M6 evaluation transitions booking to completed",
               db.session.get(Booking, booking1_id).status == "completed")
+
+        # Unpublished evaluations may still be corrected.
+        changed_items = [
+            {"rubric_id": rubric1_id, "marks_awarded": 36},
+            {"rubric_id": rubric2_id, "marks_awarded": 54},
+        ]
+
+        corrected = expect_status(
+            request(
+                "POST", evaluation_path, examiner_token,
+                {"items": changed_items,
+                 "remarks": "Prepublication correction"}
+            ),
+            200,
+            "M6 unpublished evaluation correction accepted"
+        )
+
+        check(
+            "M6 unpublished correction persists",
+            corrected.get("evaluation", {}).get("total_marks") == 90
+            and db.session.get(
+                Booking, booking1_id
+            ).evaluation.total_marks == 90
+        )
+
+        restored = expect_status(
+            request(
+                "POST", evaluation_path, examiner_token,
+                {"items": valid_items, "remarks": "Excellent viva"}
+            ),
+            200,
+            "M6 unpublished evaluation restored"
+        )
+
+        check(
+            "M6 restored evaluation persists",
+            restored.get("evaluation", {}).get("total_marks") == 93
+            and db.session.get(
+                Booking, booking1_id
+            ).evaluation.remarks == "Excellent viva"
+        )
         data = expect_status(request("GET", "/api/student/results", student1_token),
                              200, "M6 prepublication results endpoint still available")
         check("M6 evaluated marks hidden before publication",
@@ -409,6 +450,54 @@ with tempfile.TemporaryDirectory(prefix="emp-m4-m6-acceptance-") as directory:
         check("M6 student 2 cannot see student 1 evaluation",
               all(item.get("student_id") == student2_id
                   for item in data.get("results", [])))
+
+        # Published marks must not be overwritten.
+        # Capture the original published database values.
+        published_evaluation = db.session.get(
+            Booking, booking1_id
+        ).evaluation
+
+        original_details = (
+            published_evaluation.total_marks,
+            published_evaluation.remarks,
+            sorted(
+                (item.rubric_id, item.marks_awarded)
+                for item in published_evaluation.items
+            ),
+        )
+
+        rejected = expect_status(
+            request(
+                "POST", evaluation_path, examiner_token,
+                {"items": changed_items,
+                 "remarks": "Attempted published correction"}
+            ),
+            400,
+            "M6 published evaluation correction rejected"
+        )
+
+        # Force a fresh database read after the rejected request.
+        db.session.expire_all()
+
+        unchanged = db.session.get(
+            Booking, booking1_id
+        ).evaluation
+
+        check(
+            "M6 published marks and rubric items remain unchanged",
+            "Published evaluations cannot be modified."
+            in rejected.get("error", "")
+            and unchanged is not None
+            and (
+                unchanged.total_marks,
+                unchanged.remarks,
+                sorted(
+                    (item.rubric_id, item.marks_awarded)
+                    for item in unchanged.items
+                ),
+            ) == original_details
+            and unchanged.booking.status == "completed"
+        )
         expect_status(request("POST", f"/api/examiner/slots/{slot1_id}/complete",
                               other_token), 403, "M4 other examiner cannot complete slot")
         # Restore the disposable slot's future date to test

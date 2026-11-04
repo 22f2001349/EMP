@@ -29,6 +29,11 @@ def submit_evaluation(booking, examiner, payload):
         )
 
     exam = booking.slot.examination
+    evaluation = Evaluation.query.filter_by(booking_id=booking.id).first()
+
+    if exam.results_published and evaluation is not None:
+        return None, "Published evaluations cannot be modified."
+
     rubrics = Rubric.query.filter_by(examination_id=exam.id).all()
     if not rubrics:
         return None, "This examination has no rubric. Ask admin to add criteria first."
@@ -61,7 +66,6 @@ def submit_evaluation(booking, examiner, payload):
     if total > exam.max_marks:
         return None, f"Total marks cannot exceed examination maximum of {exam.max_marks}."
 
-    evaluation = Evaluation.query.filter_by(booking_id=booking.id).first()
     if evaluation is None:
         evaluation = Evaluation(
             booking_id=booking.id,
