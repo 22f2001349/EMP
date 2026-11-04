@@ -31,8 +31,10 @@ def submit_evaluation(booking, examiner, payload):
     exam = booking.slot.examination
     evaluation = Evaluation.query.filter_by(booking_id=booking.id).first()
 
-    if exam.results_published and evaluation is not None:
-        return None, "Published evaluations cannot be modified."
+    if exam.results_published:
+        if evaluation is not None:
+            return None, "Published evaluations cannot be modified."
+        return None, "Evaluations cannot be submitted after results are published."
 
     rubrics = Rubric.query.filter_by(examination_id=exam.id).all()
     if not rubrics:

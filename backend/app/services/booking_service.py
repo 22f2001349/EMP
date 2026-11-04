@@ -28,6 +28,10 @@ def book_slot(student, slot):
     exam = slot.examination
     if not exam:
         return None, "Examination not found."
+    if exam.results_published:
+        return None, (
+            "Bookings cannot be created after examination results are published."
+        )
     if not can_book(exam):
         return None, "Slot booking is not open for this examination."
     if slot.status in ("cancelled", "completed"):

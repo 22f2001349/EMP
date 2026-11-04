@@ -1108,3 +1108,99 @@ This does not constitute live deployment verification.
 - Complete final integration and deployment checks.
 
 Final M4 + M6 milestone sign-off remains pending.
+
+## M4 + M6 Complete Result Finalization (2026-11-04)
+
+### Problem identified
+The publication endpoint previously allowed results
+to be published when only one student had a submitted
+evaluation, even if other active bookings were unevaluated.
+
+It was also possible to create a first evaluation
+or a new booking after results had been published.
+
+### Correction implemented
+
+Updated backend/app/routes/admin.py:
+
+- Publication requires at least one eligible
+  submitted evaluation.
+- Every non-cancelled booking belonging to a
+  non-cancelled examination slot must have an
+  evaluation with status submitted.
+- Incomplete active evaluations block publication.
+- Cancelled bookings are excluded from completeness.
+- Rejected publication preserves the previous
+  publication state.
+
+Updated backend/app/services/evaluation_service.py:
+
+- All evaluation submissions are rejected after
+  publication, including first-time evaluations.
+- Existing published evaluation corrections
+  remain prohibited.
+- Unpublished evaluation corrections remain allowed.
+
+Updated backend/app/services/booking_service.py:
+
+- New student bookings are rejected after
+  examination results are published.
+- Existing duplicate-booking protection is preserved.
+
+### Regression testing
+
+Updated backend/scripts/verify_m4_m6_acceptance.py.
+
+New checks verify:
+
+- Completed bookings cannot be rebooked before publication.
+- The prepublication duplicate-booking rule still works.
+- Incomplete evaluations prevent publication.
+- Rejected incomplete publication preserves the state.
+- The second active booking can be evaluated.
+- The second evaluation persists successfully.
+- Both eligible students receive their own results.
+- Cancelled booking history is excluded from results.
+- New bookings after publication are rejected.
+- Rejected late bookings create no records.
+- First evaluations after publication are rejected.
+- Rejected late evaluations preserve database state.
+
+Synthetic legacy-booking fixtures are created and
+removed only within the isolated temporary database.
+
+M4 + M6 acceptance increased from 82 to 93 checks.
+
+### Full backend regression
+
+- M4 + M6 acceptance: 93 passed.
+- M3 admin acceptance: 59 passed.
+- Slot validation: 12 passed.
+- JWT authentication: 30 passed.
+- Admin validation: 15 passed.
+- Background jobs: 23 passed.
+
+Total: 232 passed, 0 failed.
+
+All six isolated backend verification suites passed.
+Existing EMP databases and external services
+were not used by the isolated acceptance tests.
+
+This is not live deployment verification.
+
+### Remaining lifecycle work
+
+- Define behavior for repeated result publication.
+- Examine administrative rescheduling and cancellation
+  after publication.
+- Determine whether slot completion must require
+  evaluation of all eligible bookings.
+- Review whether examination metadata can be changed
+  after publication.
+- Standardize timezone handling across examination
+  dates, slot times and evaluation timestamps.
+- Implement secure examiner credential email delivery.
+- Complete final integration and deployment checks.
+
+Complete automated verification is not equivalent
+to full M4 + M6 milestone sign-off.

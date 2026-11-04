@@ -292,6 +292,28 @@ def publish_results(exam_id):
             "error": "Results cannot be published without submitted evaluations."
         }), 400
 
+    incomplete_booking = (
+        db.session.query(Booking.id)
+        .join(ExamSlot, ExamSlot.id == Booking.slot_id)
+        .filter(
+            ExamSlot.examination_id == exam_id,
+            ExamSlot.status != "cancelled",
+            Booking.status != "cancelled",
+            ~Booking.evaluation.has(
+                Evaluation.status == "submitted"
+            ),
+        )
+        .first()
+    )
+
+    if incomplete_booking is not None:
+        return jsonify({
+            "error": (
+                "Results cannot be published until all active bookings "
+                "have submitted evaluations."
+            )
+        }), 400
+
     exam.results_published = True
     db.session.commit()
     return jsonify({"message": "Results published.", "examination": exam.to_dict()})

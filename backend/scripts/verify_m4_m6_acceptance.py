@@ -392,6 +392,20 @@ with tempfile.TemporaryDirectory(prefix="emp-m4-m6-acceptance-") as directory:
         )
         data = expect_status(request("GET", "/api/student/results", student1_token),
                              200, "M6 prepublication results endpoint still available")
+        duplicate_before_publication = expect_status(
+            request(
+                "POST", "/api/student/bookings",
+                student1_token, {"slot_id": slot2_id}
+            ),
+            400,
+            "M6 completed booking cannot rebook before publication",
+        )
+        check(
+            "M6 prepublication duplicate-booking protection preserved",
+            "already have a booking"
+            in duplicate_before_publication.get("error", ""),
+        )
+
         check("M6 evaluated marks hidden before publication",
               data.get("results") == [])
         data = expect_status(request("GET", "/api/student/bookings", student1_token),
@@ -434,6 +448,44 @@ with tempfile.TemporaryDirectory(prefix="emp-m4-m6-acceptance-") as directory:
         ).date()
         db.session.commit()
 
+        incomplete = expect_status(
+            request(
+                "POST",
+                f"/api/admin/examinations/{exam_id}/publish",
+                admin_token,
+            ),
+            400,
+            "M6 incomplete evaluations block publication",
+        )
+        check(
+            "M6 incomplete publication preserves unpublished state",
+            "all active bookings" in incomplete.get("error", "")
+            and db.session.get(
+                Examination, exam_id
+            ).results_published is False,
+        )
+
+        second_evaluation = expect_status(
+            request(
+                "POST",
+                f"/api/examiner/bookings/{booking2_new_id}/evaluate",
+                examiner_token,
+                {
+                    "items": valid_items,
+                    "remarks": "Second student's viva",
+                },
+            ),
+            200,
+            "M6 second active booking evaluated before publication",
+        )
+        check(
+            "M6 second evaluation persisted",
+            second_evaluation.get("evaluation", {}).get("total_marks") == 93
+            and db.session.get(
+                Booking, booking2_new_id
+            ).status == "completed",
+        )
+
         data = expect_status(request("POST", f"/api/admin/examinations/{exam_id}/publish",
                                      admin_token), 200, "M6 admin publishes examination results")
         check("M6 result marked published",
@@ -450,6 +502,77 @@ with tempfile.TemporaryDirectory(prefix="emp-m4-m6-acceptance-") as directory:
         check("M6 student 2 cannot see student 1 evaluation",
               all(item.get("student_id") == student2_id
                   for item in data.get("results", [])))
+
+        check(
+            "M6 student 2 sees only evaluated active booking",
+            any(
+                item.get("id") == booking2_new_id
+                and item.get("evaluation", {}).get("total_marks") == 93
+                for item in data.get("results", [])
+            )
+            and all(
+                item.get("id") != booking2_id
+                for item in data.get("results", [])
+            ),
+        )
+
+        booking_count_before = Booking.query.count()
+        late_booking = expect_status(
+            request(
+                "POST", "/api/student/bookings",
+                student1_token, {"slot_id": slot2_id}
+            ),
+            400,
+            "M6 published examination rejects new booking",
+        )
+        check(
+            "M6 rejected published booking creates no record",
+            "results are published" in late_booking.get("error", "")
+            and Booking.query.count() == booking_count_before,
+        )
+
+        # Synthetic legacy pending booking, created only inside
+        # this acceptance suite's temporary SQLite database.
+        legacy_booking = Booking(
+            student_id=db.session.get(
+                Booking, booking1_id
+            ).student_id,
+            slot_id=slot2_id,
+            status="booked",
+        )
+        db.session.add(legacy_booking)
+        db.session.commit()
+        legacy_id = legacy_booking.id
+
+        late_evaluation = expect_status(
+            request(
+                "POST",
+                f"/api/examiner/bookings/{legacy_id}/evaluate",
+                examiner_token,
+                {
+                    "items": valid_items,
+                    "remarks": "Late first evaluation",
+                },
+            ),
+            400,
+            "M6 initial evaluation after publication rejected",
+        )
+
+        db.session.expire_all()
+        legacy_current = db.session.get(Booking, legacy_id)
+
+        check(
+            "M6 rejected late evaluation preserves booking and marks",
+            "results are published" in late_evaluation.get("error", "")
+            and legacy_current is not None
+            and legacy_current.evaluation is None
+            and legacy_current.status == "booked",
+        )
+
+        # Delete only the synthetic test fixture.
+        if legacy_current is not None:
+            db.session.delete(legacy_current)
+            db.session.commit()
 
         # Published marks must not be overwritten.
         # Capture the original published database values.
