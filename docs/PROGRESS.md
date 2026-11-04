@@ -765,3 +765,58 @@ constitute live deployment verification.
 
 This validation acceptance does not constitute
 final acceptance of all examination business rules.
+
+## M4 + M6 Premature Slot Completion Guard (2026-11-04)
+
+### Problem identified
+The examiner completion endpoint previously allowed an
+examiner to mark a future examination slot completed
+before its scheduled end time.
+
+### Correction implemented
+- Updated backend/app/routes/examiner.py.
+- Examiner ownership validation remains in place.
+- The endpoint compares the current UTC time against
+  the slot's stored date and end time.
+- Premature completion is rejected with HTTP 400.
+- Rejected completion leaves the slot status unchanged.
+- Completion is still permitted after the scheduled end time.
+
+### Regression testing
+Updated backend/scripts/verify_m4_m6_acceptance.py.
+
+Additional checks:
+- Future slot completion is rejected with HTTP 400.
+- Rejected early completion preserves slot status.
+
+The isolated acceptance fixture changes the temporary
+slot date to simulate an examination that has occurred,
+then verifies that completion succeeds.
+
+### Automated test results
+- M4 + M6 acceptance: 71 passed.
+- Slot validation: 12 passed.
+- JWT authentication: 30 passed.
+- Admin validation: 15 passed.
+- M3 admin acceptance: 48 passed.
+- Background jobs: 23 passed.
+
+Total: 199 passed, 0 failed.
+
+Tests were run using isolated test environments.
+This is not live deployment verification.
+
+### Remaining examination lifecycle work
+- Prevent inappropriate evaluation before an exam occurs.
+- Define and enforce result-publication prerequisites.
+- Determine whether completing a slot must require
+  evaluation of every non-cancelled booking.
+- Standardize slot timezone and date interpretation.
+- Implement secure examiner credential email delivery.
+
+The completion guard assumes stored slot date/time
+values represent UTC. A consistent timezone policy
+has not yet been established.
+
+This checkpoint does not constitute full M4 + M6
+milestone sign-off.

@@ -365,6 +365,21 @@ with tempfile.TemporaryDirectory(prefix="emp-m4-m6-acceptance-") as directory:
                   for item in data.get("results", [])))
         expect_status(request("POST", f"/api/examiner/slots/{slot1_id}/complete",
                               other_token), 403, "M4 other examiner cannot complete slot")
+        # A future slot must not be marked completed.
+        expect_status(request("POST", f"/api/examiner/slots/{slot1_id}/complete",
+                                     examiner_token), 400,
+                      "M6 future slot cannot be completed early")
+        check("M6 rejected early completion preserves slot status",
+              db.session.get(ExamSlot, slot1_id).status != "completed")
+
+        # Simulate the examination having taken place.
+        # This changes only the disposable acceptance-test database.
+        completion_slot = db.session.get(ExamSlot, slot1_id)
+        completion_slot.slot_date = (
+            datetime.utcnow() - timedelta(days=1)
+        ).date()
+        db.session.commit()
+
         data = expect_status(request("POST", f"/api/examiner/slots/{slot1_id}/complete",
                                      examiner_token), 200,
                              "M6 own slot moves to completed status")

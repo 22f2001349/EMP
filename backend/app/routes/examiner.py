@@ -251,5 +251,10 @@ def mark_complete(slot_id):
     slot = ExamSlot.query.get_or_404(slot_id)
     if slot.examiner_id != g.current_user.id:
         return jsonify({"error": "You can complete only your own slots."}), 403
+    scheduled_end = datetime.combine(slot.slot_date, slot.end_time)
+    if datetime.utcnow() < scheduled_end:
+        return jsonify({
+            "error": "A slot cannot be completed before its scheduled end time."
+        }), 400
     complete_slot(slot)
     return jsonify({"message": "Slot marked as completed.", "slot": slot.to_dict()})
