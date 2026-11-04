@@ -703,3 +703,65 @@ constitute full frontend or deployment acceptance.
 Browser workflow acceptance does not imply that every
 business-rule, email-delivery, or deployment requirement
 has been completed.
+
+## M4 Slot Validation Regression (2026-11-04)
+
+### Problem identified
+An isolated API audit found seven input-validation gaps:
+- Reversed slot start/end times accepted during creation.
+- Equal slot start/end times accepted during creation.
+- Malformed dates produced HTTP 500.
+- Malformed times produced HTTP 500.
+- Past slot dates accepted during creation.
+- Reversed times accepted during updates.
+- Malformed update times produced HTTP 500.
+
+### Correction implemented
+- Updated backend/app/routes/examiner.py.
+- Added strict date and time parsing.
+- Added shared create/update schedule validation.
+- Rejected equal and reversed time ranges.
+- Rejected slot dates before the server's current date.
+- Returned HTTP 400 for malformed schedule inputs.
+- Validated updates before modifying slot fields.
+- Added capacity validation for malformed input.
+
+### Isolated regression verification
+New test:
+backend/scripts/verify_slot_validation.py
+
+Results:
+- Original seven invalid-input cases: all rejected.
+- Invalid creations did not persist.
+- Invalid update capacity rejected before changes.
+- Rejected updates preserved original slot data.
+- Valid slot creation continued to work.
+- Valid slot editing continued to work.
+
+Slot-validation regression: 12 passed, 0 failed.
+
+### Complete automated regression results
+- M4 + M6 acceptance: 69 passed.
+- Slot-validation regression: 12 passed.
+- JWT authentication: 30 passed.
+- Admin validation: 15 passed.
+- M3 admin acceptance: 48 passed.
+- Background-job acceptance: 23 passed.
+
+Total: 197 passed, 0 failed.
+
+The isolated tests used temporary SQLite databases
+and did not require production Redis, Celery or SMTP
+services. Successful mock or isolated tests do not
+constitute live deployment verification.
+
+### Remaining work
+- Define and enforce appropriate evaluation timing.
+- Prevent premature slot completion.
+- Define restrictions for early result publication.
+- Review server-local versus UTC date handling.
+- Implement secure examiner credential delivery.
+- Complete remaining deployment and integration checks.
+
+This validation acceptance does not constitute
+final acceptance of all examination business rules.

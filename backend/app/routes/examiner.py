@@ -1,4 +1,4 @@
-from datetime import datetime, time
+from datetime import date, datetime, time
 
 from flask import Blueprint, g, jsonify, request
 
@@ -12,12 +12,55 @@ examiner_bp = Blueprint("examiner", __name__)
 
 
 def parse_date(value):
-    return datetime.strptime(value, "%Y-%m-%d").date()
+    if not isinstance(value, str):
+        raise ValueError("Invalid date.")
+    parsed = datetime.strptime(value, "%Y-%m-%d").date()
+    if parsed.isoformat() != value:
+        raise ValueError("Invalid date.")
+    return parsed
 
 
 def parse_time(value):
-    parts = value.split(":")
-    return time(int(parts[0]), int(parts[1]))
+    if not isinstance(value, str):
+        raise ValueError("Invalid time.")
+    for fmt in ("%H:%M", "%H:%M:%S"):
+        try:
+            parsed = datetime.strptime(value, fmt).time()
+        except ValueError:
+            continue
+        if parsed.strftime(fmt) == value:
+            return parsed
+    raise ValueError("Invalid time.")
+
+
+def validate_slot_schedule(payload, slot=None):
+    try:
+        day = (
+            parse_date(payload["slot_date"])
+            if "slot_date" in payload
+            else slot.slot_date if slot is not None else None
+        )
+        start = (
+            parse_time(payload["start_time"])
+            if "start_time" in payload
+            else slot.start_time if slot is not None else None
+        )
+        end = (
+            parse_time(payload["end_time"])
+            if "end_time" in payload
+            else slot.end_time if slot is not None else None
+        )
+    except (ValueError, TypeError, AttributeError):
+        return None, "Invalid slot date or time. Use YYYY-MM-DD and HH:MM."
+
+    if day is None or start is None or end is None:
+        return None, "Slot date, start time and end time are required."
+    if start >= end:
+        return None, "End time must be later than start time."
+    if day < date.today():
+        return None, "Slot date cannot be in the past."
+
+    return (day, start, end), None
 
 
 def assigned_exam_ids(examiner_id):
@@ -95,15 +138,21 @@ def create_slot():
         return jsonify({"error": "You are not assigned to this examination."}), 403
     if not can_create_slots(exam):
         return jsonify({"error": "Slot creation is not open for this examination."}), 400
-    capacity = int(payload["max_capacity"])
+    schedule, error = validate_slot_schedule(payload)
+    if error:
+        return jsonify({"error": error}), 400
+    try:
+        capacity = int(payload["max_capacity"])
+    except (TypeError, ValueError, OverflowError):
+        return jsonify({"error": "Capacity must be an integer."}), 400
     if capacity < 1:
         return jsonify({"error": "Capacity must be at least 1."}), 400
     slot = ExamSlot(
         examination_id=exam.id,
         examiner_id=g.current_user.id,
-        slot_date=parse_date(payload["slot_date"]),
-        start_time=parse_time(payload["start_time"]),
-        end_time=parse_time(payload["end_time"]),
+        slot_date=schedule[0],
+        start_time=schedule[1],
+        end_time=schedule[2],
         max_capacity=capacity,
         available_seats=capacity,
         status="available",
@@ -124,17 +173,24 @@ def update_slot(slot_id):
     if not can_update_slots(exam):
         return jsonify({"error": "Slots cannot be changed after booking has started."}), 400
     payload = request.get_json(silent=True) or {}
-    if payload.get("slot_date"):
-        slot.slot_date = parse_date(payload["slot_date"])
-    if payload.get("start_time"):
-        slot.start_time = parse_time(payload["start_time"])
-    if payload.get("end_time"):
-        slot.end_time = parse_time(payload["end_time"])
+    schedule, error = validate_slot_schedule(payload, slot)
+    if error:
+        return jsonify({"error": error}), 400
+
+    new_cap = None
     if payload.get("max_capacity") is not None:
-        new_cap = int(payload["max_capacity"])
+        try:
+            new_cap = int(payload["max_capacity"])
+        except (TypeError, ValueError, OverflowError):
+            return jsonify({"error": "Capacity must be an integer."}), 400
+        if new_cap < 1:
+            return jsonify({"error": "Capacity must be at least 1."}), 400
         booked = slot.max_capacity - slot.available_seats
         if new_cap < booked:
             return jsonify({"error": "Capacity cannot be less than already booked seats."}), 400
+
+    slot.slot_date, slot.start_time, slot.end_time = schedule
+    if new_cap is not None:
         slot.max_capacity = new_cap
         slot.available_seats = new_cap - booked
         slot.status = "full" if slot.available_seats <= 0 else "available"
