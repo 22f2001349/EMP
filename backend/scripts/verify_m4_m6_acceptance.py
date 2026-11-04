@@ -309,6 +309,27 @@ with tempfile.TemporaryDirectory(prefix="emp-m4-m6-acceptance-") as directory:
         expect_status(request("POST", evaluation_path, other_token,
                               {"items": valid_items, "remarks": "Not authorized"}),
                       400, "M4 unrelated examiner cannot evaluate student")
+        # A future examination cannot be evaluated.
+        expect_status(request("POST", evaluation_path, examiner_token,
+                              {"items": valid_items, "remarks": "Too early"}),
+                      400, "M6 future slot evaluation rejected")
+
+        check("M6 early evaluation creates no evaluation record",
+              db.session.get(Booking, booking1_id).evaluation is None)
+
+        check("M6 rejected early evaluation preserves booked status",
+              db.session.get(Booking, booking1_id).status == "booked")
+
+        # Simulate an examination that has already taken place.
+        # Only the disposable test database is changed.
+        evaluation_slot = db.session.get(ExamSlot, slot1_id)
+        evaluation_slot.slot_date = (
+            datetime.utcnow() - timedelta(days=1)
+        ).date()
+        db.session.commit()
+
+        # Existing rubric and authorization tests now exercise
+        # a legitimately eligible examination.
         expect_status(request("POST", evaluation_path, examiner_token,
                               {"items": valid_items[:1], "remarks": "Missing rubric"}),
                       400, "M6 incomplete rubric rejected")
@@ -365,6 +386,12 @@ with tempfile.TemporaryDirectory(prefix="emp-m4-m6-acceptance-") as directory:
                   for item in data.get("results", [])))
         expect_status(request("POST", f"/api/examiner/slots/{slot1_id}/complete",
                               other_token), 403, "M4 other examiner cannot complete slot")
+        # Restore the disposable slot's future date to test
+        # the independent premature-completion safeguard.
+        completion_future_slot = db.session.get(ExamSlot, slot1_id)
+        completion_future_slot.slot_date = day
+        db.session.commit()
+
         # A future slot must not be marked completed.
         expect_status(request("POST", f"/api/examiner/slots/{slot1_id}/complete",
                                      examiner_token), 400,

@@ -18,6 +18,16 @@ def submit_evaluation(booking, examiner, payload):
     if booking.status == "cancelled":
         return None, "Cancelled bookings cannot be evaluated."
 
+    scheduled_end = datetime.combine(
+        booking.slot.slot_date,
+        booking.slot.end_time
+    )
+    if datetime.utcnow() < scheduled_end:
+        return None, (
+            "Evaluation cannot be submitted before "
+            "the scheduled examination slot ends."
+        )
+
     exam = booking.slot.examination
     rubrics = Rubric.query.filter_by(examination_id=exam.id).all()
     if not rubrics:

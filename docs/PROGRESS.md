@@ -820,3 +820,65 @@ has not yet been established.
 
 This checkpoint does not constitute full M4 + M6
 milestone sign-off.
+
+## M4 + M6 Premature Evaluation Guard (2026-11-04)
+
+### Problem identified
+The examiner evaluation service previously allowed marks
+to be submitted before the student's scheduled
+examination slot had ended.
+
+### Correction implemented
+- Updated backend/app/services/evaluation_service.py.
+- Preserved existing examiner ownership checks.
+- Preserved cancelled-booking protection.
+- Added a scheduled slot end-time check.
+- Evaluation before the scheduled end is rejected
+  with HTTP 400.
+- Rejected evaluation creates no evaluation record.
+- Rejected evaluation preserves the booking status.
+- Valid evaluation remains available after the slot ends.
+
+### Regression testing
+Updated backend/scripts/verify_m4_m6_acceptance.py.
+
+New checks:
+- Future examination evaluation rejected.
+- Rejected submission creates no evaluation record.
+- Rejected submission preserves booked status.
+
+The acceptance fixture simulates a completed examination
+by changing the slot date in its isolated temporary
+SQLite database before exercising the existing
+rubric-based evaluation workflow.
+
+The earlier premature slot-completion regression
+remains active and passes.
+
+### Complete automated verification
+- M4 + M6 acceptance: 74 passed.
+- Slot-validation regression: 12 passed.
+- JWT authentication: 30 passed.
+- Admin validation: 15 passed.
+- M3 admin acceptance: 48 passed.
+- Background-job acceptance: 23 passed.
+
+Total: 202 passed, 0 failed.
+
+Tests used isolated environments. These results
+do not constitute production deployment verification.
+
+### Remaining requirements
+- Define and enforce appropriate result-publication
+  prerequisites.
+- Determine whether all active bookings must be
+  evaluated before a slot is completed.
+- Standardize timezone handling for examination slots.
+- Implement secure examiner credential email delivery.
+- Complete final integration and deployment checks.
+
+The evaluation and completion guards currently interpret
+stored slot date/time values as UTC without timezone
+information. This convention requires review.
+
+Full M4 + M6 milestone acceptance remains pending.
