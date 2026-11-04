@@ -581,3 +581,62 @@ their professor-defined requirements have been verified.
   admin validation test; review signing-secret strength before deployment.
 - Temporary acceptance databases and files were isolated from
   the existing EMP production-like database.
+
+## Milestones 4 and 6: Combined Backend Acceptance (2026-11-04)
+
+### Acceptance results
+- Combined examiner, booking, and evaluation API suite:
+  69 passed, 0 failed.
+- Post-fix regression suites:
+  - Background jobs: 23 passed, 0 failed.
+  - JWT authentication: 30 passed, 0 failed.
+  - Admin validation: 15 passed, 0 failed.
+  - Admin M3 acceptance: 48 passed, 0 failed.
+- Total across these suites: 185 passed, 0 failed.
+- The combined acceptance script is maintained at
+  backend/scripts/verify_m4_m6_acceptance.py.
+
+### Verified workflows
+- Role-based access to examiner APIs and dashboards.
+- Examiner examination assignments and slot management.
+- Slot-creation and editing restrictions.
+- Examiner ownership and authorization checks.
+- Student booking, cancellation, and valid rebooking.
+- Automatic closure of full examination slots.
+- Duplicate active booking prevention.
+- Capacity restoration after cancellation.
+- Examiner access to booked students and rubrics.
+- Rubric-based evaluation and weighted marks calculation.
+- Rejection of unauthorized or invalid evaluations.
+- Completion status and examination history.
+- Confidentiality of results before publication.
+- Administrator result publication.
+- Student-specific published results and feedback.
+
+### Defect identified and resolved
+- Original failure: a student could book the same examination
+  again after their previous booking was completed.
+- Root cause: duplicate-booking validation checked only
+  bookings with status "booked".
+- Fix: duplicate validation now considers both "booked"
+  and "completed" statuses.
+- Cancelled bookings remain eligible for legitimate rebooking
+  while the booking window is open.
+- The original failing assertion passed after the fix.
+
+### Test safety
+- Tests used temporary SQLite databases.
+- Redis, Celery, and outgoing email were disabled.
+- The existing EMP database was not modified.
+- Temporary acceptance databases were removed.
+- Existing backup files were preserved.
+
+### Remaining acceptance work
+- Browser-level examiner and student workflow verification.
+- Actual examiner credential email-delivery verification.
+- Additional edge-case testing for slot dates, invalid
+  time ranges, and premature slot completion.
+- Final requirement-by-requirement viva readiness review.
+
+Backend/API acceptance has passed. This section does not
+constitute full frontend or deployment acceptance.

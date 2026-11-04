@@ -7,7 +7,7 @@ def active_booking_for_exam(student_id, examination_id):
         Booking.query.join(ExamSlot)
         .filter(
             Booking.student_id == student_id,
-            Booking.status == "booked",
+            Booking.status.in_(("booked", "completed")),
             ExamSlot.examination_id == examination_id,
         )
         .first()
