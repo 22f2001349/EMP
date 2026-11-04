@@ -640,3 +640,66 @@ their professor-defined requirements have been verified.
 
 Backend/API acceptance has passed. This section does not
 constitute full frontend or deployment acceptance.
+
+## M4 + M6 Manual Browser Acceptance (2026-11-04)
+
+### Test environment
+- Vue frontend: local Vite development server.
+- Flask backend: local isolated test instance.
+- Temporary SQLite database and disposable test accounts.
+- Redis and outgoing email disabled.
+- Chrome manual testing performed by the project developer.
+- Temporary test servers stopped after testing.
+
+### Reported browser results
+- Examiner slot management: 4 passed, 0 failed.
+  - Existing slot displayed with Edit and Cancel actions.
+  - Slot time edited and saved successfully.
+  - Updated values persisted after page refresh.
+  - New slot created and cancelled successfully.
+- Student booking: 6 reported passed, 0 failed.
+  - Available examination and slot displayed.
+  - Booking created successfully.
+  - Booking appeared in student history.
+  - Duplicate-booking check reported passed;
+    a second-slot browser scenario was not independently
+    established by the single-bookable-slot fixture.
+  - Booking cancellation succeeded.
+  - Rebooking after cancellation succeeded.
+- Examiner evaluation: 5 passed, 0 failed.
+  - Booked student and rubric criteria displayed.
+  - Theory 32/40 and Practical 48/60 submitted.
+  - Total of 80/100 persisted after refresh.
+  - Unpublished detailed marks remained hidden.
+- Administrator publication: 5 passed, 0 failed.
+  - Administrator located the examination.
+  - Result publication succeeded.
+  - Student opened the published results page.
+  - Student saw 80/100 and both rubric scores.
+  - Examiner remarks were visible.
+
+### Summary
+- 20 manual browser checks reported as passed.
+- The previously completed automated backend suites
+  contained 185 passed checks and 0 failures.
+- The Vue production build passed after the slot UI update.
+- These are separate test categories, not one automated suite.
+
+### Verified frontend change
+- frontend/src/views/examiner/ExaminerSlots.vue
+- Added slot editing and cancellation actions.
+- Preserved existing slot creation workflow.
+- Existing backend authorization and booking-window
+  restrictions remain in place.
+
+### Remaining work
+- Validate slot dates and start/end time ranges.
+- Prevent inappropriate early evaluation and slot completion.
+- Review whether results can be published prematurely.
+- Implement secure examiner credential delivery.
+- Verify the remaining milestone requirements before
+  declaring full acceptance.
+
+Browser workflow acceptance does not imply that every
+business-rule, email-delivery, or deployment requirement
+has been completed.
