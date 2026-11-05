@@ -533,6 +533,8 @@ def update_student(user_id):
 @roles_required("admin")
 def assign_examiner(exam_id):
     exam = Examination.query.get_or_404(exam_id)
+    if exam.results_published:
+        return jsonify({"error": "Published examination assignments cannot be modified."}), 400
     payload = request.get_json(silent=True) or {}
     examiner_id = payload.get("examiner_id")
     examiner = User.query.get(examiner_id)
@@ -559,6 +561,9 @@ def list_assignments(exam_id):
 @roles_required("admin")
 def delete_assignment(assignment_id):
     assignment = ExamAssignment.query.get_or_404(assignment_id)
+    exam = Examination.query.get_or_404(assignment.examination_id)
+    if exam.results_published:
+        return jsonify({"error": "Published examination assignments cannot be modified."}), 400
     db.session.delete(assignment)
     db.session.commit()
     return jsonify({"message": "Assignment removed."})

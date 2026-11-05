@@ -552,6 +552,37 @@ try:
             db.session.get(Examination, exam_id).results_published is False,
         )
 
+        # Assignment deletion must remain possible before
+        # examination results are published.
+        assignment_delete = client.delete(
+            f"/api/admin/assignments/{assignment_id}",
+            headers=admin_headers,
+        )
+        check(
+            "remove examiner assignment",
+            assignment_delete.status_code == 200,
+        )
+
+        # Restore the assignment so the published
+        # examination retains its assigned examiner.
+        restored_assignment_response = client.post(
+            f"/api/admin/examinations/{exam_id}/assignments",
+            json={"examiner_id": examiner_id},
+            headers=admin_headers,
+        )
+        restored_assignment = (
+            (restored_assignment_response.get_json() or {})
+            .get("assignment") or {}
+        )
+        assignment_id = restored_assignment.get("id")
+
+        check(
+            "restore examiner assignment before publication",
+            restored_assignment_response.status_code == 201
+            and isinstance(assignment_id, int)
+            and restored_assignment.get("examiner_id") == examiner_id,
+        )
+
         # Restore the M3 successful-publication scenario.
         # Create an evaluation only in this disposable database.
         fixture_evaluation = Evaluation(
@@ -581,6 +612,88 @@ try:
             and (publish_response.get_json() or {})
             .get("examination", {})
             .get("results_published") is True,
+        )
+
+        # Published examination assignments must be immutable.
+        published_assignment_list = client.get(
+            f"/api/admin/examinations/{exam_id}/assignments",
+            headers=admin_headers,
+        )
+        published_assignments = (
+            (published_assignment_list.get_json() or {})
+            .get("assignments", [])
+        )
+        original_assignment_rows = sorted(
+            (item.get("id"), item.get("examiner_id"))
+            for item in published_assignments
+        )
+
+        check(
+            "published examiner assignments remain readable",
+            published_assignment_list.status_code == 200
+            and (assignment_id, examiner_id)
+            in original_assignment_rows,
+        )
+
+        blocked_assignment_create = client.post(
+            f"/api/admin/examinations/{exam_id}/assignments",
+            json={"examiner_id": examiner2_id},
+            headers=admin_headers,
+        )
+        check(
+            "reject examiner assignment creation after publication",
+            blocked_assignment_create.status_code == 400
+            and "Published examination assignments cannot be modified."
+            in (blocked_assignment_create.get_json() or {})
+            .get("error", ""),
+        )
+
+        db.session.expire_all()
+        after_create_response = client.get(
+            f"/api/admin/examinations/{exam_id}/assignments",
+            headers=admin_headers,
+        )
+        after_create_rows = sorted(
+            (item.get("id"), item.get("examiner_id"))
+            for item in (
+                (after_create_response.get_json() or {})
+                .get("assignments", [])
+            )
+        )
+        check(
+            "rejected published assignment creation preserves records",
+            after_create_response.status_code == 200
+            and after_create_rows == original_assignment_rows,
+        )
+
+        blocked_assignment_delete = client.delete(
+            f"/api/admin/assignments/{assignment_id}",
+            headers=admin_headers,
+        )
+        check(
+            "reject examiner assignment deletion after publication",
+            blocked_assignment_delete.status_code == 400
+            and "Published examination assignments cannot be modified."
+            in (blocked_assignment_delete.get_json() or {})
+            .get("error", ""),
+        )
+
+        db.session.expire_all()
+        after_delete_response = client.get(
+            f"/api/admin/examinations/{exam_id}/assignments",
+            headers=admin_headers,
+        )
+        after_delete_rows = sorted(
+            (item.get("id"), item.get("examiner_id"))
+            for item in (
+                (after_delete_response.get_json() or {})
+                .get("assignments", [])
+            )
+        )
+        check(
+            "rejected published assignment deletion preserves records",
+            after_delete_response.status_code == 200
+            and after_delete_rows == original_assignment_rows,
         )
 
         # Verify repeated publication is read-only and idempotent.
@@ -783,13 +896,8 @@ try:
             ),
         )
 
-        # Continue legacy assignment, examination and
-        # course deletion tests without deleting published rubrics.
-        assignment_delete = client.delete(
-            f"/api/admin/assignments/{assignment_id}",
-            headers=admin_headers,
-        )
-        check("remove examiner assignment", assignment_delete.status_code == 200)
+        # Assignment deletion is tested before publication.
+        # Continue checking examination and course deletion guards.
 
         # M3: verify SQLite foreign-key enforcement.
         with db.engine.connect() as connection:
