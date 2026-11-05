@@ -1204,3 +1204,86 @@ This is not live deployment verification.
 
 Complete automated verification is not equivalent
 to full M4 + M6 milestone sign-off.
+
+## M3 Published Examination Finalization (2026-11-05)
+
+### Problem identified
+
+Administrators could update examination metadata
+and change examination status after results were
+published.
+
+Repeated publication requests also re-entered
+the initial publication validation rather than
+explicitly handling already-published results.
+
+### Correction implemented
+
+Updated backend/app/routes/admin.py.
+
+- Examination metadata updates are rejected with
+  HTTP 400 after publication.
+- Examination status changes are rejected with
+  HTTP 400 after publication.
+- Repeated publication requests return HTTP 200
+  with an already-published message.
+- Repeated publication does not commit changes
+  or repeat initial publication validation.
+- Normal examination updates before publication
+  remain available.
+- Existing rubric and evaluation publication
+  protections are preserved.
+
+### Regression testing
+
+Updated backend/scripts/verify_admin_m3.py.
+
+Added six checks:
+
+- Repeated publication returns idempotent success.
+- Repeated publication preserves existing results.
+- Published examination metadata changes are rejected.
+- Published examination status changes are rejected.
+- Published examination metadata and status stay unchanged.
+- Repeated publication skips initial validation.
+
+The repeated-publication tests also exercise a
+temporary evaluation fixture removed directly from
+the isolated acceptance database.
+
+That cleanup is test-only behavior, not an
+application endpoint or an authorization to
+delete published evaluations.
+
+M3 acceptance increased from 59 to 65 checks.
+
+### Full backend regression
+
+- M3 admin acceptance: 65 passed.
+- M4 + M6 acceptance: 93 passed.
+- Slot validation: 12 passed.
+- JWT authentication: 30 passed.
+- Admin validation: 15 passed.
+- Background jobs: 23 passed.
+
+Total: 238 passed, 0 failed.
+
+All six isolated backend verification suites passed.
+This does not constitute live deployment verification.
+
+### Remaining integrity and lifecycle work
+
+- Prevent booking cancellation after publication.
+- Prevent administrative booking rescheduling and
+  examiner reassignment after publication.
+- Review examiner assignment creation and deletion
+  for published examinations.
+- Prevent unintended slot mutations after publication.
+- Decide whether slot completion should require all
+  eligible evaluations to be submitted.
+- Standardize timezone handling across examination
+  windows, slots, and evaluation timestamps.
+- Complete secure examiner credential delivery.
+- Perform final integration and deployment checks.
+
+Final M4 + M6 milestone sign-off remains pending.

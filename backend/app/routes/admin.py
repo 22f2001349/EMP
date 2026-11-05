@@ -180,6 +180,10 @@ def create_exam():
 @roles_required("admin")
 def update_exam(exam_id):
     exam = Examination.query.get_or_404(exam_id)
+    if exam.results_published:
+        return jsonify({
+            "error": "Published examination details cannot be modified."
+        }), 400
     payload = request.get_json(silent=True) or {}
     if payload.get("name"):
         exam.name = payload["name"].strip()
@@ -239,6 +243,10 @@ def delete_exam(exam_id):
 @roles_required("admin")
 def set_exam_status(exam_id):
     exam = Examination.query.get_or_404(exam_id)
+    if exam.results_published:
+        return jsonify({
+            "error": "Published examination status cannot be modified."
+        }), 400
     payload = request.get_json(silent=True) or {}
     status = payload.get("status")
     if status not in EXAM_STATUSES:
@@ -252,6 +260,12 @@ def set_exam_status(exam_id):
 @roles_required("admin")
 def publish_results(exam_id):
     exam = Examination.query.get_or_404(exam_id)
+
+    if exam.results_published:
+        return jsonify({
+            "message": "Results already published.",
+            "examination": exam.to_dict()
+        })
 
     active_slots = [
         slot for slot in exam.slots

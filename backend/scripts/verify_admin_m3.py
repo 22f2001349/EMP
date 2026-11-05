@@ -583,10 +583,123 @@ try:
             .get("results_published") is True,
         )
 
+        # Verify repeated publication is read-only and idempotent.
+        published_exam_snapshot = db.session.get(
+            Examination, exam_id
+        ).to_dict()
+
+        published_eval_id = fixture_evaluation.id
+        published_eval = db.session.get(
+            Evaluation, published_eval_id
+        )
+        published_eval_snapshot = (
+            published_eval.status,
+            published_eval.total_marks,
+            published_eval.remarks,
+            tuple(sorted(
+                (item.rubric_id, item.marks_awarded)
+                for item in published_eval.items
+            )),
+        )
+
+        repeated_publish = client.post(
+            f"/api/admin/examinations/{exam_id}/publish",
+            headers=admin_headers,
+        )
+        check(
+            "repeated publication returns idempotent success",
+            repeated_publish.status_code == 200
+            and "already published" in (
+                (repeated_publish.get_json() or {})
+                .get("message", "").lower()
+            ),
+        )
+
+        db.session.expire_all()
+        repeated_eval = db.session.get(
+            Evaluation, published_eval_id
+        )
+        check(
+            "repeated publication preserves existing results",
+            db.session.get(
+                Examination, exam_id
+            ).to_dict() == published_exam_snapshot
+            and repeated_eval is not None
+            and (
+                repeated_eval.status,
+                repeated_eval.total_marks,
+                repeated_eval.remarks,
+                tuple(sorted(
+                    (item.rubric_id, item.marks_awarded)
+                    for item in repeated_eval.items
+                )),
+            ) == published_eval_snapshot,
+        )
+
+        # Published exam metadata and status must remain immutable.
+        blocked_exam_update = client.put(
+            f"/api/admin/examinations/{exam_id}",
+            json={
+                "name": "Unauthorized published exam change",
+                "max_marks": 1,
+                "booking_start": "2040-01-01T12:00",
+            },
+            headers=admin_headers,
+        )
+        check(
+            "reject published examination metadata update",
+            blocked_exam_update.status_code == 400
+            and "Published examination details" in (
+                (blocked_exam_update.get_json() or {})
+                .get("error", "")
+            ),
+        )
+
+        blocked_status_update = client.post(
+            f"/api/admin/examinations/{exam_id}/status",
+            json={"status": "draft"},
+            headers=admin_headers,
+        )
+        check(
+            "reject published examination status update",
+            blocked_status_update.status_code == 400
+            and "Published examination status" in (
+                (blocked_status_update.get_json() or {})
+                .get("error", "")
+            ),
+        )
+
+        db.session.expire_all()
+        check(
+            "published examination metadata and status unchanged",
+            db.session.get(
+                Examination, exam_id
+            ).to_dict() == published_exam_snapshot,
+        )
+
         # Remove only the evaluation created for this test,
         # preserving the original M3 deletion test sequence.
         db.session.delete(fixture_evaluation)
         db.session.commit()
+
+        repeated_after_cleanup = client.post(
+            f"/api/admin/examinations/{exam_id}/publish",
+            headers=admin_headers,
+        )
+        check(
+            "repeated publication skips initial validation",
+            repeated_after_cleanup.status_code == 200
+            and "already published" in (
+                (repeated_after_cleanup.get_json() or {})
+                .get("message", "").lower()
+            )
+            and db.session.get(
+                Examination, exam_id
+            ).results_published is True
+            and db.session.get(
+                Evaluation, published_eval_id
+            ) is None,
+        )
 
         # Published rubrics must remain immutable.
         # Capture the stored values before rejected requests.
