@@ -56,6 +56,10 @@ def cancel_booking(student, booking):
     if booking.status != "booked":
         return None, "Only an active booking can be cancelled."
     exam = booking.slot.examination
+    if exam.results_published:
+        return None, (
+            "Bookings cannot be cancelled after examination results are published."
+        )
     if not can_cancel_booking(exam):
         return None, "The booking deadline has passed."
     booking.status = "cancelled"
@@ -72,6 +76,10 @@ def cancel_booking(student, booking):
 def move_booking_to_slot(booking, new_slot):
     if booking.status != "booked":
         return None, "Only an active booking can be moved."
+    if booking.slot.examination.results_published:
+        return None, (
+            "Bookings cannot be rescheduled after examination results are published."
+        )
     if new_slot.status in ("cancelled", "completed"):
         return None, "Target slot is not available."
     if new_slot.available_seats <= 0:

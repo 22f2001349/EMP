@@ -1287,3 +1287,86 @@ This does not constitute live deployment verification.
 - Perform final integration and deployment checks.
 
 Final M4 + M6 milestone sign-off remains pending.
+
+## M4 + M6 Published Booking Integrity (2026-11-05)
+
+### Problem identified
+
+The booking service did not explicitly prohibit
+student cancellation or administrative booking
+movement after examination results were published.
+
+Administrative rescheduling and examiner reassignment
+share the same booking movement service.
+
+Post-publication changes to booking records or seat
+availability could undermine finalized examination
+history.
+
+### Correction implemented
+
+Updated backend/app/services/booking_service.py.
+
+- Student cancellation is rejected after publication.
+- Administrative booking rescheduling is rejected
+  after publication.
+- Examiner reassignment through booking movement is
+  rejected after publication.
+- Published examination booking records are preserved.
+- Rejected operations do not change slot seat counts.
+- Existing cancellation and rescheduling behavior
+  before publication remains available.
+
+These safeguards complement the earlier controls
+against creating new bookings or submitting
+evaluations after publication.
+
+### Regression testing
+
+Updated backend/scripts/verify_m4_m6_acceptance.py.
+
+Added six checks:
+
+- Published student cancellation is rejected.
+- Rejected cancellation preserves database state.
+- Published admin rescheduling is rejected.
+- Rejected rescheduling preserves database state.
+- Published admin examiner reassignment is rejected.
+- Rejected reassignment preserves database state.
+
+The tests use a synthetic pending booking in the
+isolated temporary SQLite database.
+
+The synthetic booking is removed within that test
+fixture. No live examination data is modified.
+
+M4 + M6 acceptance increased from 93 to 99 checks.
+
+### Full backend regression
+
+- M4 + M6 acceptance: 99 passed.
+- M3 admin acceptance: 65 passed.
+- Slot validation: 12 passed.
+- JWT authentication: 30 passed.
+- Admin validation: 15 passed.
+- Background jobs: 23 passed.
+
+Total: 244 passed, 0 failed.
+
+All six isolated backend verification suites passed.
+This does not constitute live deployment verification.
+
+### Remaining integrity and lifecycle work
+
+- Protect examiner assignment creation and deletion
+  after examination results are published.
+- Prevent unintended slot creation, updates,
+  cancellation, and completion after publication.
+- Decide whether slot completion should require
+  submitted evaluations for every eligible booking.
+- Standardize timezone handling throughout the
+  examination and booking lifecycle.
+- Complete secure examiner credential delivery.
+- Perform final integration and deployment checks.
+
+Final M4 + M6 milestone sign-off remains pending.

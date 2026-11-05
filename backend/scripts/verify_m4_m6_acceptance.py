@@ -569,6 +569,76 @@ with tempfile.TemporaryDirectory(prefix="emp-m4-m6-acceptance-") as directory:
             and legacy_current.status == "booked",
         )
 
+        # Published booking mutations must be rejected.
+        # The synthetic booking exists only in the
+        # isolated acceptance-test database.
+        db.session.expire_all()
+
+        baseline_booking = db.session.get(Booking, legacy_id)
+        baseline_state = (
+            baseline_booking.slot_id,
+            baseline_booking.status,
+        )
+        baseline_seats = (
+            db.session.get(ExamSlot, slot1_id).available_seats,
+            db.session.get(ExamSlot, slot2_id).available_seats,
+        )
+
+        mutation_cases = [
+            (
+                "student cancellation",
+                f"/api/student/bookings/{legacy_id}/cancel",
+                student1_token,
+                None,
+                "Bookings cannot be cancelled after examination results are published.",
+            ),
+            (
+                "admin rescheduling",
+                f"/api/admin/bookings/{legacy_id}/reschedule",
+                admin_token,
+                {"slot_id": slot1_id},
+                "Bookings cannot be rescheduled after examination results are published.",
+            ),
+            (
+                "admin examiner reassignment",
+                f"/api/admin/bookings/{legacy_id}/reassign",
+                admin_token,
+                {"slot_id": slot1_id},
+                "Bookings cannot be rescheduled after examination results are published.",
+            ),
+        ]
+
+        for label, path, token, payload, expected_error in mutation_cases:
+            if payload is None:
+                response = request("POST", path, token)
+            else:
+                response = request("POST", path, token, payload)
+
+            rejected_data = expect_status(
+                response,
+                400,
+                f"M6 published {label} rejected",
+            )
+
+            db.session.expire_all()
+            current_booking = db.session.get(Booking, legacy_id)
+
+            current_seats = (
+                db.session.get(ExamSlot, slot1_id).available_seats,
+                db.session.get(ExamSlot, slot2_id).available_seats,
+            )
+
+            check(
+                f"M6 published {label} preserves database state",
+                expected_error in rejected_data.get("error", "")
+                and current_booking is not None
+                and (
+                    current_booking.slot_id,
+                    current_booking.status,
+                ) == baseline_state
+                and current_seats == baseline_seats,
+            )
+
         # Delete only the synthetic test fixture.
         if legacy_current is not None:
             db.session.delete(legacy_current)
