@@ -1512,3 +1512,61 @@ This is not live deployment verification.
 - Complete integration and deployment verification.
 
 Final M4 + M6 milestone sign-off remains pending.
+
+## M4/M6 Slot Completion Integrity (2026-11-08)
+
+### Problem
+
+Slot completion previously allowed changes to booking statuses
+without independently verifying submitted evaluations.
+It also allowed completion after results were published.
+
+### Implementation
+
+Updated:
+- backend/app/routes/examiner.py
+- backend/app/services/booking_service.py
+- backend/scripts/verify_m4_m6_acceptance.py
+
+Safeguards:
+- Reject slot completion after result publication.
+- Reject repeated completion of completed slots.
+- Reject completion of cancelled slots.
+- Require submitted evaluations for all non-cancelled bookings.
+- Preserve slot and booking records after rejected completion.
+- Preserve examiner ownership and scheduled-end validations.
+- Allow valid slot completion before publication.
+
+### Regression verification
+
+Eight additional M4/M6 acceptance checks cover
+incomplete evaluations, repeated completion,
+published completion and database state preservation.
+
+Existing successful completion tests were relocated
+before result publication.
+
+### Full backend verification
+
+- M4 + M6 acceptance: 115 passed.
+- M3 admin acceptance: 71 passed.
+- Slot validation: 12 passed.
+- JWT authentication: 30 passed.
+- Admin validation: 15 passed.
+- Background jobs: 23 passed.
+
+Total: 266 passed, 0 failed.
+
+All six isolated backend test suites passed.
+
+### Remaining work
+
+- Review UTC datetime deprecation warnings.
+- Investigate Redis connection warnings.
+- Review JWT key-length configuration.
+- Complete additional lifecycle edge-case testing.
+- Perform frontend/backend integration verification.
+- Complete deployment readiness checks.
+
+Live deployment verification and final project
+sign-off remain pending.

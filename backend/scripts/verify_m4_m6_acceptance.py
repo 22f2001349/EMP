@@ -465,6 +465,32 @@ with tempfile.TemporaryDirectory(prefix="emp-m4-m6-acceptance-") as directory:
             ).results_published is False,
         )
 
+        before_incomplete = (
+            db.session.get(ExamSlot, slot2_id).status,
+            db.session.get(Booking, booking2_new_id).status,
+        )
+
+        rejected_incomplete = expect_status(
+            request(
+                "POST",
+                f"/api/examiner/slots/{slot2_id}/complete",
+                examiner_token,
+            ),
+            400,
+            "M6 incomplete slot completion rejected",
+        )
+
+        db.session.expire_all()
+        check(
+            "M6 incomplete completion preserves records",
+            "submitted evaluations"
+            in rejected_incomplete.get("error", "")
+            and (
+                db.session.get(ExamSlot, slot2_id).status,
+                db.session.get(Booking, booking2_new_id).status,
+            ) == before_incomplete,
+        )
+
         second_evaluation = expect_status(
             request(
                 "POST",
@@ -484,6 +510,59 @@ with tempfile.TemporaryDirectory(prefix="emp-m4-m6-acceptance-") as directory:
             and db.session.get(
                 Booking, booking2_new_id
             ).status == "completed",
+        )
+
+        expect_status(request("POST", f"/api/examiner/slots/{slot1_id}/complete",
+                              other_token), 403, "M4 other examiner cannot complete slot")
+        # Restore the disposable slot's future date to test
+        # the independent premature-completion safeguard.
+        completion_future_slot = db.session.get(ExamSlot, slot1_id)
+        completion_future_slot.slot_date = day
+        db.session.commit()
+
+        # A future slot must not be marked completed.
+        expect_status(request("POST", f"/api/examiner/slots/{slot1_id}/complete",
+                                     examiner_token), 400,
+                      "M6 future slot cannot be completed early")
+        check("M6 rejected early completion preserves slot status",
+              db.session.get(ExamSlot, slot1_id).status != "completed")
+
+        # Simulate the examination having taken place.
+        # This changes only the disposable acceptance-test database.
+        completion_slot = db.session.get(ExamSlot, slot1_id)
+        completion_slot.slot_date = (
+            datetime.utcnow() - timedelta(days=1)
+        ).date()
+        db.session.commit()
+
+        data = expect_status(request("POST", f"/api/examiner/slots/{slot1_id}/complete",
+                                     examiner_token), 200,
+                             "M6 own slot moves to completed status")
+        check("M6 slot status completed", data.get("slot", {}).get("status") == "completed")
+
+        before_repeat = (
+            db.session.get(ExamSlot, slot1_id).status,
+            db.session.get(Booking, booking1_id).status,
+        )
+
+        repeated = expect_status(
+            request(
+                "POST",
+                f"/api/examiner/slots/{slot1_id}/complete",
+                examiner_token,
+            ),
+            400,
+            "M6 repeated slot completion rejected",
+        )
+
+        db.session.expire_all()
+        check(
+            "M6 repeated completion preserves records",
+            "already completed" in repeated.get("error", "")
+            and (
+                db.session.get(ExamSlot, slot1_id).status,
+                db.session.get(Booking, booking1_id).status,
+            ) == before_repeat,
         )
 
         data = expect_status(request("POST", f"/api/admin/examinations/{exam_id}/publish",
@@ -792,37 +871,38 @@ with tempfile.TemporaryDirectory(prefix="emp-m4-m6-acceptance-") as directory:
             ) == original_details
             and unchanged.booking.status == "completed"
         )
-        expect_status(request("POST", f"/api/examiner/slots/{slot1_id}/complete",
-                              other_token), 403, "M4 other examiner cannot complete slot")
-        # Restore the disposable slot's future date to test
-        # the independent premature-completion safeguard.
-        completion_future_slot = db.session.get(ExamSlot, slot1_id)
-        completion_future_slot.slot_date = day
-        db.session.commit()
+        for target_id, booking_id, label in (
+            (slot2_id, booking2_new_id, "unfinished"),
+            (slot1_id, booking1_id, "already completed"),
+        ):
+            db.session.expire_all()
+            before = (
+                db.session.get(ExamSlot, target_id).status,
+                db.session.get(Booking, booking_id).status,
+            )
 
-        # A future slot must not be marked completed.
-        expect_status(request("POST", f"/api/examiner/slots/{slot1_id}/complete",
-                                     examiner_token), 400,
-                      "M6 future slot cannot be completed early")
-        check("M6 rejected early completion preserves slot status",
-              db.session.get(ExamSlot, slot1_id).status != "completed")
+            rejected = expect_status(
+                request(
+                    "POST",
+                    f"/api/examiner/slots/{target_id}/complete",
+                    examiner_token,
+                ),
+                400,
+                f"M6 published {label} slot completion rejected",
+            )
 
-        # Simulate the examination having taken place.
-        # This changes only the disposable acceptance-test database.
-        completion_slot = db.session.get(ExamSlot, slot1_id)
-        completion_slot.slot_date = (
-            datetime.utcnow() - timedelta(days=1)
-        ).date()
-        db.session.commit()
+            db.session.expire_all()
+            check(
+                f"M6 published {label} completion preserves records",
+                "Published examination slots cannot be completed."
+                in rejected.get("error", "")
+                and (
+                    db.session.get(ExamSlot, target_id).status,
+                    db.session.get(Booking, booking_id).status,
+                ) == before,
+            )
 
-        data = expect_status(request("POST", f"/api/examiner/slots/{slot1_id}/complete",
-                                     examiner_token), 200,
-                             "M6 own slot moves to completed status")
-        check("M6 slot status completed", data.get("slot", {}).get("status") == "completed")
-
-        # The current source looks vulnerable here: once status becomes
-        # 'completed', active_booking_for_exam() does not see the original.
-        # The test reports the actual behavior without hiding this defect.
+        # Published examinations continue to reject new bookings.
         response = request("POST", "/api/student/bookings", student1_token,
                            {"slot_id": slot2_id})
         expect_status(response, 400,

@@ -103,9 +103,29 @@ def move_booking_to_slot(booking, new_slot):
 
 
 def complete_slot(slot):
+    if slot.examination.results_published:
+        return None, "Published examination slots cannot be completed."
+
+    if slot.status == "completed":
+        return None, "Slot is already completed."
+
+    if slot.status == "cancelled":
+        return None, "Cancelled slots cannot be completed."
+
+    for booking in slot.bookings:
+        if booking.status == "cancelled":
+            continue
+        evaluation = booking.evaluation
+        if evaluation is None or evaluation.status != "submitted":
+            return None, (
+                "All non-cancelled slot bookings must have "
+                "submitted evaluations before slot completion."
+            )
+
     slot.status = "completed"
     for booking in slot.bookings:
         if booking.status == "booked":
             booking.status = "completed"
+
     db.session.commit()
-    return slot
+    return slot, None
