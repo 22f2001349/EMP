@@ -29,6 +29,8 @@ def now():
 
 
 def can_create_slots(exam, current=None):
+    if getattr(exam, "results_published", False):
+        return False
     current = current or now()
     if exam.status != "slot_creation":
         return False
@@ -41,6 +43,8 @@ def can_create_slots(exam, current=None):
 
 def can_update_slots(exam, current=None):
     # Examiners may edit slots only before student booking begins.
+    if getattr(exam, "results_published", False):
+        return False
     current = current or now()
     if exam.booking_start and current >= exam.booking_start:
         return False

@@ -1451,3 +1451,64 @@ This does not constitute live deployment verification.
 - Perform final integration and deployment checks.
 
 Final M4 + M6 milestone sign-off remains pending.
+
+## M4 Published Slot Integrity (2026-11-05)
+
+### Problem identified
+
+Slot creation, updating, and cancellation did not
+explicitly check examination result publication.
+
+Published examinations require immutable slot
+schedules and seat records.
+
+### Safeguards implemented
+
+Updated backend/app/services/rules.py and
+backend/app/routes/examiner.py.
+
+- Block slot creation after result publication.
+- Block slot updates after result publication.
+- Block slot cancellation after result publication.
+- Disable slot creation and editing permissions
+  for published examinations.
+- Preserve read-only access to existing slots.
+- Preserve normal prepublication slot operations.
+
+### Acceptance testing
+
+Updated backend/scripts/verify_m4_m6_acceptance.py.
+
+Eight additional checks cover published slot
+permissions, three rejected mutation operations,
+database preservation for each rejected operation,
+and continued read-only slot access.
+
+M4 + M6 acceptance: 107 passed, 0 failed.
+
+### Full backend regression
+
+- M4 + M6 acceptance: 107 passed.
+- M3 admin acceptance: 71 passed.
+- Slot validation: 12 passed.
+- JWT authentication: 30 passed.
+- Admin validation: 15 passed.
+- Background jobs: 23 passed.
+
+Total: 258 passed, 0 failed.
+
+All six isolated verification suites passed.
+This is not live deployment verification.
+
+### Follow-up work
+
+- Prevent unintended slot completion after publication.
+- Review evaluation completeness before slot completion.
+- Relocate successful slot-completion acceptance tests
+  to a prepublication scenario.
+- Standardize timezone-aware date handling.
+- Review JWT key configuration and test warnings.
+- Verify Redis integration with services available.
+- Complete integration and deployment verification.
+
+Final M4 + M6 milestone sign-off remains pending.

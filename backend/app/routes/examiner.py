@@ -136,6 +136,8 @@ def create_slot():
     ).first()
     if not assigned:
         return jsonify({"error": "You are not assigned to this examination."}), 403
+    if exam.results_published:
+        return jsonify({"error": "Published examination slots cannot be modified."}), 400
     if not can_create_slots(exam):
         return jsonify({"error": "Slot creation is not open for this examination."}), 400
     schedule, error = validate_slot_schedule(payload)
@@ -170,6 +172,8 @@ def update_slot(slot_id):
     if slot.examiner_id != g.current_user.id:
         return jsonify({"error": "You can edit only your own slots."}), 403
     exam = slot.examination
+    if exam.results_published:
+        return jsonify({"error": "Published examination slots cannot be modified."}), 400
     if not can_update_slots(exam):
         return jsonify({"error": "Slots cannot be changed after booking has started."}), 400
     payload = request.get_json(silent=True) or {}
@@ -206,6 +210,8 @@ def delete_slot(slot_id):
     slot = ExamSlot.query.get_or_404(slot_id)
     if slot.examiner_id != g.current_user.id:
         return jsonify({"error": "You can remove only your own slots."}), 403
+    if slot.examination.results_published:
+        return jsonify({"error": "Published examination slots cannot be modified."}), 400
     if not can_update_slots(slot.examination):
         return jsonify({"error": "Slots cannot be removed after booking has started."}), 400
     if Booking.query.filter_by(slot_id=slot.id, status="booked").first():

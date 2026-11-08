@@ -516,6 +516,107 @@ with tempfile.TemporaryDirectory(prefix="emp-m4-m6-acceptance-") as directory:
             ),
         )
 
+        # Published slot operations must remain read-only.
+        # All checks use this suite's isolated SQLite database.
+        from types import SimpleNamespace
+        from app.services.rules import can_create_slots, can_update_slots
+
+        published_permission_probe = SimpleNamespace(
+            results_published=True,
+            status="slot_creation",
+            slot_creation_start=None,
+            slot_creation_end=None,
+            booking_start=None,
+        )
+
+        check(
+            "M4 published exam disables slot creation and update permissions",
+            not can_create_slots(published_permission_probe)
+            and not can_update_slots(published_permission_probe),
+        )
+
+        def published_slot_snapshot():
+            db.session.expire_all()
+            return [
+                (
+                    slot.id,
+                    slot.slot_date,
+                    slot.start_time,
+                    slot.end_time,
+                    slot.max_capacity,
+                    slot.available_seats,
+                    slot.status,
+                    slot.meeting_link,
+                )
+                for slot in ExamSlot.query.filter_by(
+                    examination_id=exam_id
+                ).order_by(ExamSlot.id).all()
+            ]
+
+        original_slots = published_slot_snapshot()
+
+        published_slot_cases = [
+            (
+                "creation",
+                "POST",
+                "/api/examiner/slots",
+                base_slot,
+            ),
+            (
+                "update",
+                "PUT",
+                f"/api/examiner/slots/{slot1_id}",
+                {
+                    "meeting_link":
+                    "https://example.test/unauthorized-change"
+                },
+            ),
+            (
+                "cancellation",
+                "DELETE",
+                f"/api/examiner/slots/{slot2_id}",
+                None,
+            ),
+        ]
+
+        for label, method, path, payload in published_slot_cases:
+            if payload is None:
+                response = request(method, path, examiner_token)
+            else:
+                response = request(
+                    method, path, examiner_token, payload
+                )
+
+            rejected_data = expect_status(
+                response,
+                400,
+                f"M4 published slot {label} rejected",
+            )
+
+            check(
+                f"M4 rejected published slot {label} preserves state",
+                "Published examination slots cannot be modified."
+                in rejected_data.get("error", "")
+                and published_slot_snapshot() == original_slots,
+            )
+
+        published_listing = request(
+            "GET", "/api/examiner/slots", examiner_token
+        )
+        listed_ids = {
+            item.get("id")
+            for item in (
+                (published_listing.get_json() or {})
+                .get("slots", [])
+            )
+        }
+
+        check(
+            "M4 published slots remain readable",
+            published_listing.status_code == 200
+            and {slot1_id, slot2_id}.issubset(listed_ids),
+        )
+
         booking_count_before = Booking.query.count()
         late_booking = expect_status(
             request(
