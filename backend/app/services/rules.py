@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import datetime, timezone
 
 
 EXAM_TYPES = ("viva", "practical", "project_demo", "assessment")
@@ -19,9 +19,16 @@ def parse_datetime(value):
         except ValueError:
             continue
     try:
-        return datetime.fromisoformat(text)
+        parsed = datetime.fromisoformat(text)
     except ValueError:
         return None
+
+    # Existing examination windows use naive UTC in SQLite.
+    # Normalize explicit offsets without changing legacy naive values.
+    if parsed.tzinfo is not None:
+        return parsed.astimezone(timezone.utc).replace(tzinfo=None)
+
+    return parsed
 
 
 def now():

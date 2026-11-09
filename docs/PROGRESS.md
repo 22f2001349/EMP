@@ -1570,3 +1570,71 @@ All six isolated backend test suites passed.
 
 Live deployment verification and final project
 sign-off remain pending.
+
+## Datetime Offset Normalization (2026-11-08)
+
+### Problem identified
+
+Examination date parsing accepted explicit timezone
+offsets but returned timezone-aware datetime objects.
+
+Existing SQLAlchemy examination window fields use
+timezone-naive DateTime values, and scheduling rules
+compare them against naive UTC timestamps.
+
+This inconsistency could result in incorrect time
+interpretation or incompatible datetime comparisons.
+
+### Fix implemented
+
+Updated backend/app/services/rules.py.
+
+- Preserve legacy naive datetime inputs as naive UTC.
+- Preserve existing handling of UTC Z inputs.
+- Convert offset-aware inputs to UTC.
+- Remove timezone information after UTC conversion
+  to preserve the existing naive UTC database contract.
+- Preserve invalid and empty input behavior.
+- No database schema changes were introduced.
+
+### New regression coverage
+
+Added backend/scripts/verify_datetime_contract.py.
+
+Eighteen checks cover:
+- Naive UTC inputs.
+- UTC Z inputs.
+- Positive and negative timezone offsets.
+- Explicit UTC offsets.
+- Microsecond preservation.
+- Previous-day and next-day UTC conversions.
+- Invalid, empty and missing input.
+- Examination slot-creation boundaries.
+- Slot-modification and booking-start boundaries.
+
+### Full backend regression
+
+- Datetime contract: 18 passed.
+- M4 + M6 acceptance: 115 passed.
+- M3 admin acceptance: 71 passed.
+- Slot validation: 12 passed.
+- JWT authentication: 30 passed.
+- Admin validation: 15 passed.
+- Background jobs: 23 passed.
+
+Total: 284 passed, 0 failed.
+
+All seven verification suites passed.
+
+### Remaining work
+
+- Standardize frontend date/time interpretation.
+- Review timezone semantics for slot date/time fields.
+- Migrate deprecated datetime.utcnow() usage safely.
+- Review Redis integration warnings.
+- Review JWT secret configuration.
+- Perform frontend/backend integration testing.
+- Complete deployment readiness verification.
+
+Live integration and final project sign-off
+remain pending.
