@@ -10,7 +10,7 @@
           <td>{{ s.id }}</td>
           <td>{{ s.examination ? s.examination.name : "" }}</td>
           <td>{{ s.examiner ? s.examiner.full_name : "" }}</td>
-          <td>{{ s.slot_date }} {{ s.start_time }}</td>
+          <td>{{ s.display_date }} {{ s.display_start_time }} IST</td>
           <td>{{ s.available_seats }}/{{ s.max_capacity }}</td>
         </tr>
       </tbody>

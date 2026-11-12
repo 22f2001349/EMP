@@ -4,6 +4,7 @@ from datetime import datetime
 from pathlib import Path
 
 from app.models import Booking, Evaluation, Examination, ExportJob, User, db
+from app.services.slot_time import slot_in_ist, slot_timezone_name
 from config import Config
 
 ALLOWED_EXPORT_TYPES = ("bookings", "evaluations", "examinations")
@@ -17,6 +18,38 @@ def _safe_csv_cell(value):
     if isinstance(value, str) and value.lstrip().startswith(("=", "+", "-", "@")):
         return "'" + value
     return value
+
+
+def _slot_ist_export_values(slot):
+    """IST start/end fields and original slot timezone for CSV exports."""
+    if (
+        slot is None
+        or slot.slot_date is None
+        or slot.start_time is None
+        or slot.end_time is None
+    ):
+        return ("", "", "", "", "")
+
+    timezone_name = slot_timezone_name(slot)
+
+    start_ist = slot_in_ist(
+        slot.slot_date,
+        slot.start_time,
+        timezone_name,
+    )
+    end_ist = slot_in_ist(
+        slot.slot_date,
+        slot.end_time,
+        timezone_name,
+    )
+
+    return (
+        start_ist.date().isoformat(),
+        start_ist.strftime("%H:%M"),
+        end_ist.date().isoformat(),
+        end_ist.strftime("%H:%M"),
+        timezone_name,
+    )
 
 
 def create_student_export_job(student):
@@ -77,6 +110,11 @@ def run_export_job(job_id):
                     "Examiner",
                     "Marks Obtained",
                     "Booking Status",
+                    "Examination Date (IST)",
+                    "Start Time (IST)",
+                    "End Date (IST)",
+                    "End Time (IST)",
+                    "Stored Slot Timezone",
                 ])
 
                 bookings = (
@@ -90,6 +128,7 @@ def run_export_job(job_id):
                     slot = booking.slot
                     exam = slot.examination if slot else None
                     examiner = slot.examiner if slot else None
+                    ist_values = _slot_ist_export_values(slot)
                     evaluation = booking.evaluation
 
                     marks = ""
@@ -113,6 +152,7 @@ def run_export_job(job_id):
                         ),
                         marks,
                         booking.status,
+                        *ist_values,
                     ])
 
             elif job.export_type == "bookings":
@@ -126,12 +166,18 @@ def run_export_job(job_id):
                         "examiner_email",
                         "status",
                         "booked_at",
+                        "slot_date_ist",
+                        "start_time_ist",
+                        "end_date_ist",
+                        "end_time_ist",
+                        "slot_timezone",
                     ]
                 )
                 for booking in Booking.query.order_by(Booking.id).all():
                     slot = booking.slot
                     exam = slot.examination if slot else None
                     examiner = slot.examiner if slot else None
+                    ist_values = _slot_ist_export_values(slot)
                     writer.writerow(
                         [
                             booking.id,
@@ -142,6 +188,7 @@ def run_export_job(job_id):
                             examiner.email if examiner else "",
                             booking.status,
                             booking.booked_at.isoformat() if booking.booked_at else "",
+                            *ist_values,
                         ]
                     )
             elif job.export_type == "evaluations":

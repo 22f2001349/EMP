@@ -8,7 +8,7 @@
     </p>
     <AlertBox :text="message" :type="ok ? 'success' : 'danger'" />
     <div v-if="detail.my_booking" class="alert alert-info">
-      You are booked on {{ detail.my_booking.slot.slot_date }} at {{ detail.my_booking.slot.start_time }}.
+      You are booked on {{ detail.my_booking.slot.display_date }} at {{ detail.my_booking.slot.display_start_time }} IST.
       <button v-if="detail.can_cancel" class="btn btn-sm btn-outline-danger ms-2" @click="cancel">Cancel booking</button>
     </div>
     <div class="table-responsive">
@@ -24,8 +24,8 @@
         </thead>
         <tbody>
           <tr v-for="slot in detail.slots" :key="slot.id">
-            <td>{{ slot.slot_date }}</td>
-            <td>{{ slot.start_time }} - {{ slot.end_time }}</td>
+            <td>{{ slot.display_date }}</td>
+            <td>{{ slot.display_start_time }} - {{ slot.display_end_time }} IST<span v-if="slot.display_end_date !== slot.display_date"> (ends {{ slot.display_end_date }})</span></td>
             <td>{{ slot.examiner ? slot.examiner.full_name : "" }}</td>
             <td>{{ slot.available_seats }} / {{ slot.max_capacity }} ({{ slot.status }})</td>
             <td>

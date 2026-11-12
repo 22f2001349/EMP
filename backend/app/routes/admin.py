@@ -23,6 +23,7 @@ from app.services.booking_service import move_booking_to_slot
 from app.services.export_service import ALLOWED_EXPORT_TYPES, create_export_job, resolve_export_path
 from app.services.rules import EXAM_STATUSES, EXAM_TYPES, parse_datetime, required_fields
 from config import Config
+from app.services.slot_time import slot_end_utc
 
 admin_bp = Blueprint("admin", __name__)
 
@@ -278,7 +279,7 @@ def publish_results(exam_id):
 
     now = datetime.utcnow()
     if any(
-        datetime.combine(slot.slot_date, slot.end_time) > now
+        slot_end_utc(slot) > now
         for slot in active_slots
     ):
         return jsonify({
@@ -572,7 +573,11 @@ def delete_assignment(assignment_id):
 @admin_bp.get("/slots")
 @roles_required("admin")
 def list_slots():
-    slots = ExamSlot.query.order_by(ExamSlot.slot_date, ExamSlot.start_time).all()
+    from app.services.slot_time import slot_start_utc
+    slots = sorted(
+        ExamSlot.query.all(),
+        key=lambda slot: (slot_start_utc(slot), slot.id),
+    )
     return jsonify({"slots": [s.to_dict() for s in slots]})
 
 

@@ -25,7 +25,7 @@
             <ul>
               <li v-for="b in dashboard.bookings" :key="b.id">
                 {{ b.slot && b.slot.examination ? b.slot.examination.name : "Exam" }}
-                on {{ b.slot ? b.slot.slot_date : "" }} {{ b.slot ? b.slot.start_time : "" }}
+                on {{ b.slot ? b.slot.display_date : "" }} {{ b.slot ? b.slot.display_start_time : "" }} {{ b.slot ? "IST" : "" }}
               </li>
             </ul>
           </div>

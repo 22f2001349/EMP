@@ -1,6 +1,7 @@
 from datetime import datetime
 
 from app.models import Evaluation, EvaluationItem, Rubric, db
+from app.services.slot_time import slot_end_utc
 
 
 def calculate_total(items, rubrics_by_id):
@@ -18,10 +19,7 @@ def submit_evaluation(booking, examiner, payload):
     if booking.status == "cancelled":
         return None, "Cancelled bookings cannot be evaluated."
 
-    scheduled_end = datetime.combine(
-        booking.slot.slot_date,
-        booking.slot.end_time
-    )
+    scheduled_end = slot_end_utc(booking.slot)
     if datetime.utcnow() < scheduled_end:
         return None, (
             "Evaluation cannot be submitted before "

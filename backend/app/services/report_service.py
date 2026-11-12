@@ -3,11 +3,12 @@ import smtplib
 from email.mime.text import MIMEText
 from calendar import monthrange
 from pathlib import Path
-from datetime import datetime
+from datetime import datetime, timedelta
 from html import escape
 from statistics import mean
 
 from app.models import Booking, Course, Evaluation, Examination, ExamSlot, User
+from app.services.slot_time import slot_in_ist, slot_timezone_name
 from config import Config
 
 
@@ -30,16 +31,29 @@ def collect_monthly_stats(year=None, month=None):
 
     exams = Examination.query.all()
 
-    # Count actual completed examination slots within the report month.
-    completed_slots = (
+    # Attribute completed slots to their scheduled IST start month.
+    # A historical UTC slot can start on the following IST date.
+    candidate_slots = (
         ExamSlot.query
         .filter(
-            ExamSlot.slot_date >= start.date(),
+            ExamSlot.slot_date >= start.date() - timedelta(days=1),
             ExamSlot.slot_date <= end.date(),
             ExamSlot.status == "completed",
         )
         .all()
     )
+
+    completed_slots = [
+        slot
+        for slot in candidate_slots
+        if start.date()
+        <= slot_in_ist(
+            slot.slot_date,
+            slot.start_time,
+            slot_timezone_name(slot),
+        ).date()
+        <= end.date()
+    ]
     conducted_exam_ids = {
         slot.examination_id for slot in completed_slots
     }

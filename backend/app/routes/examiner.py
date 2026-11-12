@@ -7,6 +7,10 @@ from app.models import Booking, ExamAssignment, ExamSlot, Examination, Evaluatio
 from app.services.booking_service import complete_slot
 from app.services.evaluation_service import submit_evaluation
 from app.services.rules import can_create_slots, can_update_slots, required_fields
+from app.services.slot_time import slot_end_utc
+from app.models import SlotTimezone
+from app.services.slot_time import IST_NAME
+from app.services.slot_time import calendar_date, slot_timezone_name
 
 examiner_bp = Blueprint("examiner", __name__)
 
@@ -57,7 +61,10 @@ def validate_slot_schedule(payload, slot=None):
         return None, "Slot date, start time and end time are required."
     if start >= end:
         return None, "End time must be later than start time."
-    if day < date.today():
+    time_basis = (
+        IST_NAME if slot is None else slot_timezone_name(slot)
+    )
+    if day < calendar_date(time_basis):
         return None, "Slot date cannot be in the past."
 
     return (day, start, end), None
@@ -117,7 +124,13 @@ def list_exams():
 @examiner_bp.get("/slots")
 @roles_required("examiner")
 def list_slots():
-    slots = ExamSlot.query.filter_by(examiner_id=g.current_user.id).order_by(ExamSlot.slot_date).all()
+    from app.services.slot_time import slot_start_utc
+    slots = sorted(
+        ExamSlot.query.filter_by(
+            examiner_id=g.current_user.id
+        ).all(),
+        key=lambda slot: (slot_start_utc(slot), slot.id),
+    )
     return jsonify({"slots": [s.to_dict() for s in slots]})
 
 
@@ -159,6 +172,10 @@ def create_slot():
         available_seats=capacity,
         status="available",
         meeting_link=str(payload.get("meeting_link") or "").strip(),
+    )
+    # New examiner slots use IST; legacy slots remain UTC.
+    slot.timezone_metadata = SlotTimezone(
+        timezone_name=IST_NAME
     )
     db.session.add(slot)
     db.session.commit()
@@ -261,7 +278,7 @@ def mark_complete(slot_id):
         return jsonify({
             "error": "Published examination slots cannot be completed."
         }), 400
-    scheduled_end = datetime.combine(slot.slot_date, slot.end_time)
+    scheduled_end = slot_end_utc(slot)
     if datetime.utcnow() < scheduled_end:
         return jsonify({
             "error": "A slot cannot be completed before its scheduled end time."

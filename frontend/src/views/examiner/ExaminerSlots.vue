@@ -1,6 +1,7 @@
 <template>
   <div>
     <h2>My slots</h2>
+    <p class="small text-muted">New slots use IST (Asia/Kolkata). <span v-if="editingSlotId !== null">Editing saved date and time in {{ editingTimezoneName === "UTC" ? "UTC (historical slot)" : "IST" }}.</span></p>
     <AlertBox :text="message" :type="ok ? 'success' : 'danger'" />
     <form class="row g-2 mb-4" @submit.prevent="createSlot">
       <div class="col-md-3">
@@ -37,8 +38,8 @@
         <tbody>
           <tr v-for="slot in slots" :key="slot.id">
             <td>{{ slot.examination ? slot.examination.name : "" }}</td>
-            <td>{{ slot.slot_date }}</td>
-            <td>{{ slot.start_time }} - {{ slot.end_time }}</td>
+            <td>{{ slot.display_date }}</td>
+            <td>{{ slot.display_start_time }} - {{ slot.display_end_time }} IST<span v-if="slot.display_end_date !== slot.display_date"> (ends {{ slot.display_end_date }})</span></td>
             <td>{{ slot.available_seats }} / {{ slot.max_capacity }}</td>
             <td>
               <router-link class="btn btn-sm btn-outline-primary me-1" :to="'/examiner/slots/' + slot.id">Students</router-link>
@@ -76,6 +77,7 @@ export default {
       ok: false,
       form: { examination_id: "", slot_date: "", start_time: "10:00", end_time: "10:20", max_capacity: 1 },
       editingSlotId: null,
+      editingTimezoneName: "Asia/Kolkata",
     };
   },
   async created() {
@@ -105,6 +107,7 @@ export default {
     },
     resetForm() {
       this.editingSlotId = null;
+      this.editingTimezoneName = "Asia/Kolkata";
       this.form = {
         examination_id: "",
         slot_date: "",
@@ -116,6 +119,7 @@ export default {
     startEdit(slot) {
       if (!this.canManageSlot(slot)) return;
       this.editingSlotId = slot.id;
+      this.editingTimezoneName = slot.timezone_name;
       this.form = {
         examination_id: slot.examination_id,
         slot_date: slot.slot_date,

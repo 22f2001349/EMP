@@ -57,3 +57,7 @@ backend/instance/redis/
 
 # Project virtual environments
 .venv.emp/
+
+# Historical local source backups
+*.pre-*
+/backend/scripts/verify_jwt_auth.py.save

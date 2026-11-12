@@ -164,8 +164,45 @@ class ExamSlot(db.Model):
 
     examiner = db.relationship("User")
     bookings = db.relationship("Booking", backref="slot", lazy=True)
+    timezone_metadata = db.relationship(
+        "SlotTimezone",
+        back_populates="slot",
+        uselist=False,
+        cascade="all, delete-orphan",
+        single_parent=True,
+    )
 
     def to_dict(self):
+        # Import locally to avoid model/service import cycles.
+        from app.services.slot_time import (
+            slot_in_ist,
+            slot_timezone_name,
+        )
+
+        timezone_name = slot_timezone_name(self)
+
+        start_ist = (
+            slot_in_ist(
+                self.slot_date,
+                self.start_time,
+                timezone_name,
+            )
+            if self.slot_date is not None
+            and self.start_time is not None
+            else None
+        )
+
+        end_ist = (
+            slot_in_ist(
+                self.slot_date,
+                self.end_time,
+                timezone_name,
+            )
+            if self.slot_date is not None
+            and self.end_time is not None
+            else None
+        )
+
         return {
             "id": self.id,
             "examination_id": self.examination_id,
@@ -179,8 +216,57 @@ class ExamSlot(db.Model):
             "available_seats": self.available_seats,
             "status": self.status,
             "meeting_link": self.meeting_link,
+            "timezone_name": timezone_name,
+            "display_date": (
+                start_ist.date().isoformat()
+                if start_ist else None
+            ),
+            "display_start_time": (
+                start_ist.strftime("%H:%M")
+                if start_ist else None
+            ),
+            "display_end_time": (
+                end_ist.strftime("%H:%M")
+                if end_ist else None
+            ),
+            "display_end_date": (
+                end_ist.date().isoformat()
+                if end_ist else None
+            ),
         }
 
+
+
+class SlotTimezone(db.Model):
+    """Timezone metadata for an examination slot.
+
+    A missing metadata row means a legacy slot, whose stored
+    date/time retains the existing UTC interpretation.
+    """
+
+    __tablename__ = "slot_timezones"
+
+    __table_args__ = (
+        db.CheckConstraint(
+            "timezone_name IN ('UTC', 'Asia/Kolkata')",
+            name="ck_slot_timezones_allowed_zone",
+        ),
+    )
+
+    slot_id = db.Column(
+        db.Integer,
+        db.ForeignKey("exam_slots.id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    timezone_name = db.Column(
+        db.String(64),
+        nullable=False,
+    )
+
+    slot = db.relationship(
+        "ExamSlot",
+        back_populates="timezone_metadata",
+    )
 
 class Booking(db.Model):
     __tablename__ = "bookings"

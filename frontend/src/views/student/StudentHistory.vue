@@ -15,7 +15,7 @@
         <tbody>
           <tr v-for="b in bookings" :key="b.id">
             <td>{{ b.slot && b.slot.examination ? b.slot.examination.name : "" }}</td>
-            <td>{{ b.slot ? b.slot.slot_date : "" }} {{ b.slot ? b.slot.start_time : "" }}</td>
+            <td>{{ b.slot ? b.slot.display_date : "" }} {{ b.slot ? b.slot.display_start_time : "" }} {{ b.slot ? "IST" : "" }}</td>
             <td>{{ b.slot && b.slot.examiner ? b.slot.examiner.full_name : "" }}</td>
             <td>{{ b.status }}</td>
           </tr>

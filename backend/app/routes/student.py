@@ -74,13 +74,17 @@ def list_exams():
 @student_bp.get("/examinations/<int:exam_id>")
 @roles_required("student")
 def exam_detail(exam_id):
+    from app.services.slot_time import slot_start_utc
     exam = Examination.query.get_or_404(exam_id)
     if exam.status == "draft":
         return jsonify({"error": "Examination is not available."}), 404
     slots = ExamSlot.query.filter(
         ExamSlot.examination_id == exam.id,
         ExamSlot.status.in_(["available", "full"]),
-    ).order_by(ExamSlot.slot_date, ExamSlot.start_time).all()
+    ).all()
+    slots.sort(
+        key=lambda slot: (slot_start_utc(slot), slot.id)
+    )
     own = (
         Booking.query.join(ExamSlot)
         .filter(

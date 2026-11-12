@@ -1,7 +1,7 @@
 <template>
   <div v-if="payload.slot">
     <h2>Evaluate students</h2>
-    <p>{{ payload.slot.examination.name }} · {{ payload.slot.slot_date }} {{ payload.slot.start_time }}</p>
+    <p>{{ payload.slot.examination.name }} · {{ payload.slot.display_date }} {{ payload.slot.display_start_time }} IST</p>
     <AlertBox :text="message" :type="ok ? 'success' : 'danger'" />
     <div v-for="booking in payload.bookings" :key="booking.id" class="card mb-3">
       <div class="card-body">

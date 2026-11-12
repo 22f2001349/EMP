@@ -10,6 +10,7 @@ from urllib.error import URLError
 from app.models import Booking, ExamAssignment, ExamSlot, Examination, User
 from app.services.booking_service import active_booking_for_exam
 from app.services.rules import can_book, can_create_slots
+from app.services.slot_time import slot_in_ist, slot_timezone_name
 from config import Config
 
 log = logging.getLogger(__name__)
@@ -47,7 +48,10 @@ def collect_reminder_payload():
         .join(ExamSlot, Booking.slot_id == ExamSlot.id)
         .filter(
             Booking.status == "booked",
-            ExamSlot.slot_date == tomorrow,
+            # An IST examination may fall on the prior UTC date.
+            ExamSlot.slot_date.in_((
+                tomorrow - timedelta(days=1), tomorrow
+            )),
         )
         .order_by(Booking.id)
         .all()
@@ -56,6 +60,15 @@ def collect_reminder_payload():
     for booking in upcoming_bookings:
         student = booking.student
         slot = booking.slot
+        zone = slot_timezone_name(slot)
+        start_ist = slot_in_ist(
+            slot.slot_date, slot.start_time, zone
+        )
+        if start_ist.date() != tomorrow:
+            continue
+        end_ist = slot_in_ist(
+            slot.slot_date, slot.end_time, zone
+        )
 
         if not student or student.role != "student":
             continue
@@ -76,9 +89,10 @@ def collect_reminder_payload():
             "full_name": student.full_name,
             "examination_id": exam.id,
             "examination": exam.name,
-            "examination_date": slot.slot_date.isoformat(),
-            "start_time": slot.start_time.strftime("%H:%M"),
-            "end_time": slot.end_time.strftime("%H:%M"),
+            "examination_date": start_ist.date().isoformat(),
+            "start_time": start_ist.strftime("%H:%M"),
+            "end_time": end_ist.strftime("%H:%M"),
+            "end_date": end_ist.date().isoformat(),
             "examiner": examiner.full_name if examiner else "",
             "instructions": exam.instructions or "",
         })
@@ -193,16 +207,24 @@ def _send_upcoming_exam_emails(payload):
             failed += 1
             continue
 
+        end_date_note = (
+            f"End date: {reminder['end_date']} (IST)\n"
+            if reminder.get("end_date")
+            and reminder["end_date"] != reminder["examination_date"]
+            else ""
+        )
+
         body = (
-            f"Hello {reminder['full_name']},\\n\\n"
-            "This is a reminder about your upcoming examination.\\n\\n"
-            f"Examination: {reminder['examination']}\\n"
-            f"Date: {reminder['examination_date']}\\n"
-            f"Start time: {reminder['start_time']} (IST)\\n"
-            f"End time: {reminder['end_time']} (IST)\\n"
-            f"Examiner: {reminder['examiner']}\\n"
-            f"Instructions: {reminder['instructions']}\\n"
-            f"Booking ID: {reminder['booking_id']}\\n\\n"
+            f"Hello {reminder['full_name']},\n\n"
+            "This is a reminder about your upcoming examination.\n\n"
+            f"Examination: {reminder['examination']}\n"
+            f"Date: {reminder['examination_date']}\n"
+            f"Start time: {reminder['start_time']} (IST)\n"
+            f"End time: {reminder['end_time']} (IST)\n"
+            f"{end_date_note}"
+            f"Examiner: {reminder['examiner']}\n"
+            f"Instructions: {reminder['instructions']}\n"
+            f"Booking ID: {reminder['booking_id']}\n\n"
             "Examination Management Portal"
         )
 
