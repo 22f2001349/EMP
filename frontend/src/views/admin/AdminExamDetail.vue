@@ -243,19 +243,64 @@
         </fieldset>
       </form>
     </section>
-    <h5>Assign examiner</h5>
-    <form class="row g-2 mb-3" @submit.prevent="assign">
-      <div class="col-md-6">
-        <select v-model="examinerId" class="form-select" required>
-          <option value="">Select examiner</option>
-          <option v-for="e in examiners" :key="e.id" :value="e.id">{{ e.full_name }}</option>
-        </select>
-      </div>
-      <div class="col-md-2"><button class="btn btn-outline-primary">Assign</button></div>
-    </form>
-    <ul>
-      <li v-for="a in assignments" :key="a.id">{{ a.examiner.full_name }}</li>
-    </ul>
+    <section class="mb-4">
+      <h5>Examiner assignments</h5>
+
+      <p v-if="exam.results_published" class="small text-muted">
+        Published examination assignments are locked.
+      </p>
+      <p class="small text-muted">
+        Removing an assignment does not delete or reassign
+        existing examination slots or student bookings.
+        Review those records before removing an examiner.
+      </p>
+
+      <form class="row g-2 mb-3" @submit.prevent="assign">
+        <div class="col-md-6">
+          <select
+            v-model="examinerId"
+            class="form-select"
+            required
+            :disabled="busy || exam.results_published"
+          >
+            <option value="">Select examiner</option>
+            <option
+              v-for="e in examiners"
+              :key="e.id"
+              :value="e.id"
+            >{{ e.full_name }}</option>
+          </select>
+        </div>
+        <div class="col-md-2">
+          <button
+            class="btn btn-outline-primary"
+            :disabled="busy || exam.results_published"
+          >Assign</button>
+        </div>
+      </form>
+
+      <ul class="list-group">
+        <li
+          v-for="a in assignments"
+          :key="a.id"
+          class="list-group-item d-flex align-items-center justify-content-between gap-2"
+        >
+          <span>
+            {{ a.examiner ? a.examiner.full_name : 'Examiner #' + a.examiner_id }}
+          </span>
+          <button
+            type="button"
+            class="btn btn-sm btn-outline-danger"
+            :disabled="busy || exam.results_published"
+            @click="removeAssignment(a)"
+          >Remove</button>
+        </li>
+        <li
+          v-if="assignments.length === 0"
+          class="list-group-item text-muted"
+        >No examiners assigned.</li>
+      </ul>
+    </section>
   </div>
 </template>
 
@@ -641,6 +686,53 @@ export default {
         this.busy = false;
       }
     },
+    async removeAssignment(assignment) {
+      if (
+        !this.exam ||
+        this.exam.results_published ||
+        this.busy ||
+        !assignment ||
+        !this.assignments.some(item => item.id === assignment.id)
+      ) return;
+
+      const examinerName = assignment.examiner
+        ? assignment.examiner.full_name
+        : "Examiner #" + assignment.examiner_id;
+
+      const confirmed = window.confirm(
+        "Remove " + examinerName + " from examination " +
+        this.exam.name + "? " +
+        "Existing slots and student bookings will NOT be " +
+        "automatically deleted or reassigned. " +
+        "Review existing schedules before proceeding."
+      );
+
+      if (!confirmed) return;
+
+      this.busy = true;
+
+      try {
+        const data = await api(
+          "/api/admin/assignments/" + assignment.id,
+          { method: "DELETE" }
+        );
+
+        const refreshed = await api(
+          "/api/admin/examinations/" +
+          this.exam.id + "/assignments"
+        );
+
+        this.assignments = refreshed.assignments;
+        this.ok = true;
+        this.message = data.message;
+      } catch (error) {
+        this.ok = false;
+        this.message = error.message;
+      } finally {
+        this.busy = false;
+      }
+    },
+
     async assign() {
       try {
         await api("/api/admin/examinations/" + this.exam.id + "/assignments", {
