@@ -1,3 +1,5 @@
+from types import SimpleNamespace
+
 from flask import Blueprint, g, jsonify, request, send_file
 from sqlalchemy import or_
 
@@ -10,9 +12,21 @@ from app.services.export_service import (
     create_student_export_job,
     resolve_export_path,
 )
-from app.services.rules import can_book, can_cancel_booking
+from app.services.rules import can_book, can_cancel_booking, parse_datetime
 
 student_bp = Blueprint("student", __name__)
+
+
+def _refresh_cached_booking_flags(payload):
+    """Refresh time-sensitive flags on a cached examination listing."""
+    for item in payload.get("examinations", []):
+        snapshot = SimpleNamespace(
+            status=item.get("status"),
+            booking_start=parse_datetime(item.get("booking_start")),
+            booking_end=parse_datetime(item.get("booking_end")),
+        )
+        item["booking_open"] = can_book(snapshot)
+    return payload
 
 
 @student_bp.get("/dashboard")
@@ -54,7 +68,7 @@ def list_exams():
     cache_key = f"emp:student:examinations:{query.lower()}:{exam_type.lower()}"
     cached = cache_get(cache_key)
     if cached is not None:
-        return jsonify(cached)
+        return jsonify(_refresh_cached_booking_flags(cached))
     exams = Examination.query.filter(Examination.status != "draft")
     if query:
         like = f"%{query}%"
