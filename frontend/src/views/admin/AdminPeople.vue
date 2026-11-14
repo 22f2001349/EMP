@@ -22,14 +22,114 @@
       <div class="col-md-3"><input v-model="form.email" type="email" class="form-control" placeholder="Email" required /></div>
       <div class="col-md-2"><input v-model="form.department" class="form-control" placeholder="Department" /></div>
       <div class="col-md-2"><input v-if="!form.invite_by_email" v-model="form.password" type="password" class="form-control" placeholder="Password" required minlength="6" /></div>
-      <div class="col-md-2"><button class="btn btn-primary w-100">Create</button></div>
+      <div class="col-md-2"><button class="btn btn-primary w-100" :disabled="busy">Create</button></div>
     </form>
     <div class="row">
-      <div class="col-md-6">
+      <div class="col-12 mb-4">
         <h5>Examiners</h5>
-        <ul>
-          <li v-for="e in examiners" :key="e.id">{{ e.full_name }} — {{ e.email }}</li>
-        </ul>
+        <p class="small text-muted">
+          Deactivating an examiner immediately blocks their existing login token.
+          Existing examinations and evaluation history are retained.
+        </p>
+
+        <div class="table-responsive">
+          <table class="table table-sm align-middle">
+            <thead>
+              <tr>
+                <th>Name</th>
+                <th>Email</th>
+                <th>Department</th>
+                <th>Phone</th>
+                <th>Status</th>
+                <th>Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="e in examiners" :key="e.id">
+                <td>{{ e.full_name }}</td>
+                <td>{{ e.email }}</td>
+                <td>{{ e.department || '—' }}</td>
+                <td>{{ e.phone || '—' }}</td>
+                <td>{{ e.status }}</td>
+                <td>
+                  <div class="d-flex gap-2">
+                    <button
+                      type="button"
+                      class="btn btn-sm btn-outline-primary"
+                      :disabled="busy"
+                      @click="startExaminerEdit(e)"
+                    >Edit</button>
+
+                    <button
+                      type="button"
+                      class="btn btn-sm"
+                      :class="e.status === 'active' ? 'btn-outline-danger' : 'btn-outline-success'"
+                      :disabled="busy"
+                      @click="toggleExaminerStatus(e)"
+                    >
+                      {{ e.status === 'active' ? 'Deactivate' : 'Activate' }}
+                    </button>
+                  </div>
+                </td>
+              </tr>
+
+              <tr v-if="examiners.length === 0">
+                <td colspan="6" class="text-muted">
+                  No examiners found.
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <form
+          v-if="editingExaminerId !== null"
+          class="card card-body mb-3"
+          @submit.prevent="saveExaminerEdit"
+        >
+          <h6>Edit examiner details</h6>
+
+          <fieldset :disabled="busy">
+            <div class="row g-2 mb-3">
+              <div class="col-md-4">
+                <label class="form-label">Full name</label>
+                <input
+                  v-model="examinerEdit.full_name"
+                  required
+                  class="form-control"
+                />
+              </div>
+
+              <div class="col-md-4">
+                <label class="form-label">Department</label>
+                <input
+                  v-model="examinerEdit.department"
+                  class="form-control"
+                />
+              </div>
+
+              <div class="col-md-4">
+                <label class="form-label">Phone</label>
+                <input
+                  v-model="examinerEdit.phone"
+                  class="form-control"
+                />
+              </div>
+            </div>
+
+            <div class="d-flex gap-2">
+              <button type="submit" class="btn btn-primary">
+                Save examiner
+              </button>
+
+              <button
+                type="button"
+                class="btn btn-outline-secondary"
+                @click="cancelExaminerEdit"
+              >Cancel</button>
+            </div>
+          </fieldset>
+        </form>
       </div>
       <div class="col-md-6">
         <h5>Students</h5>
@@ -51,6 +151,13 @@ export default {
     return {
       examiners: [],
       students: [],
+      busy: false,
+      editingExaminerId: null,
+      examinerEdit: {
+        full_name: "",
+        department: "",
+        phone: "",
+      },
       message: "",
       ok: false,
       form: { full_name: "", email: "", department: "", password: "", invite_by_email: true },
@@ -64,7 +171,115 @@ export default {
       this.examiners = (await api("/api/admin/examiners")).examiners;
       this.students = (await api("/api/admin/students")).students;
     },
+    startExaminerEdit(examiner) {
+      if (this.busy) return;
+
+      this.editingExaminerId = examiner.id;
+      this.examinerEdit = {
+        full_name: examiner.full_name || "",
+        department: examiner.department || "",
+        phone: examiner.phone || "",
+      };
+      this.message = "";
+    },
+
+    cancelExaminerEdit() {
+      if (!this.busy) this.editingExaminerId = null;
+    },
+
+    async saveExaminerEdit() {
+      if (this.busy || this.editingExaminerId === null) return;
+
+      const fullName = String(
+        this.examinerEdit.full_name || ""
+      ).trim();
+
+      if (!fullName) {
+        this.ok = false;
+        this.message = "Examiner name cannot be blank.";
+        return;
+      }
+
+      const id = this.editingExaminerId;
+      this.busy = true;
+
+      try {
+        const data = await api("/api/admin/examiners/" + id, {
+          method: "PUT",
+          body: JSON.stringify({
+            full_name: fullName,
+            department: String(
+              this.examinerEdit.department || ""
+            ).trim(),
+            phone: String(
+              this.examinerEdit.phone || ""
+            ).trim(),
+          }),
+        });
+
+        await this.load();
+        this.editingExaminerId = null;
+        this.ok = true;
+        this.message = data.message;
+      } catch (error) {
+        this.ok = false;
+        this.message = error.message;
+      } finally {
+        this.busy = false;
+      }
+    },
+
+    async toggleExaminerStatus(examiner) {
+      if (this.busy) return;
+
+      const nextStatus = examiner.status === "active"
+        ? "inactive" : "active";
+
+      const action = nextStatus === "inactive"
+        ? "Deactivate" : "Activate";
+
+      const confirmed = window.confirm(
+        action + " examiner " + examiner.full_name +
+        " (" + examiner.email + ")?" +
+        (nextStatus === "inactive"
+          ? " Existing login tokens will stop working immediately."
+          : "")
+      );
+
+      if (!confirmed) return;
+
+      this.busy = true;
+
+      try {
+        const data = await api(
+          "/api/admin/examiners/" + examiner.id,
+          {
+            method: "PUT",
+            body: JSON.stringify({
+              status: nextStatus,
+            }),
+          }
+        );
+
+        await this.load();
+
+        if (this.editingExaminerId === examiner.id) {
+          this.editingExaminerId = null;
+        }
+
+        this.ok = true;
+        this.message = data.message;
+      } catch (error) {
+        this.ok = false;
+        this.message = error.message;
+      } finally {
+        this.busy = false;
+      }
+    },
+
     async addExaminer() {
+      if (this.busy) return;
+      this.busy = true;
       try {
         const payload = { ...this.form };
         if (payload.invite_by_email) {
@@ -83,6 +298,8 @@ export default {
       } catch (error) {
         this.ok = false;
         this.message = error.message;
+      } finally {
+        this.busy = false;
       }
     },
   },
