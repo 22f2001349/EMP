@@ -1698,3 +1698,101 @@ a claim of complete official requirement coverage.
 - Normal EMP database and backups were preserved
 - Core verification now uses temporary SQLite
 - No deployment or final submission sign-off claimed
+
+## M7/M8 Infrastructure Verification (2026-11-14)
+
+This is an updated evidence record, not final academic
+milestone sign-off. Previous milestone status entries
+remain unchanged.
+
+### Published code checkpoint
+
+- Repository: 22f2001349/EMP
+- Branch: main
+- Published commit: 378f7d2
+- Fix: refresh cached student booking availability
+- Permanent test: backend/scripts/verify_cache_freshness.py
+
+### M7: Background jobs
+
+Verified focused checks:
+
+- Background job acceptance: 23/23.
+- Reminder email formatting: 14/14.
+- Monthly report IST boundaries: 14/14.
+- Reminder eligibility and timezone cases: 15/15.
+- Student/admin CSV timezone compatibility: 23/23.
+- Total: 89/89, zero failed checks.
+
+Earlier engineering records document an isolated
+real Celery Beat -> Redis -> worker integration test
+and asynchronous CSV export through a real worker.
+
+External recipient inbox delivery remains unverified.
+Mocked SMTP tests do not establish real delivery.
+Final M7 requirement reconciliation remains pending.
+
+### M8: Redis caching
+
+Verified checks:
+
+- Simulated Redis acceptance: 25/25.
+- Separate real Redis instance: 15/15.
+- Permanent cache-freshness regression: 14/14.
+- Total: 54/54, zero failed checks.
+
+Verified capabilities include cache hits, JSON storage,
+TTL expiry, role protection, commit-triggered invalidation,
+cache repopulation, graceful Redis outage handling,
+and separate filtered examination-listing cache keys.
+
+### Resolved booking-availability freshness issue
+
+Step 219 reproduced outdated booking_open flags when
+a booking window opened or closed during the 120-second
+cache TTL.
+
+Commit 378f7d2 corrects this for the student examination
+listing by recalculating booking_open from cached examination
+metadata on each cached response, without additional
+database queries.
+
+The original cached snapshot is preserved.
+Permanent regression: 14/14 passed.
+
+The earlier booking_open freshness limitation documented
+in this progress file is superseded for this endpoint.
+Actual booking requests remain independently subject to
+server-side booking-window validation.
+
+### Broad regression evidence
+
+Nine selected suites passed: 326/326, zero failures.
+
+- Cache freshness: 14
+- Core functionality: 32
+- M3 administration: 71
+- M4/M6 acceptance: 115
+- JWT authentication: 30
+- Admin validation: 15
+- Background jobs: 23
+- Examiner invitations: 8
+- Datetime contracts: 18
+
+These counts overlap with focused M7/M8 checks.
+Do not add them as independent total assertions.
+
+### Remaining submission requirements
+
+- Complete official M0-M8 acceptance reconciliation.
+- Finish security and frontend integration reviews.
+- Review external SMTP inbox delivery.
+- Complete final deployment-readiness assessment.
+- Prepare source-code ZIP, report PDF, and demo video.
+- Include accessible video URL and mandatory AI usage
+  percentage declaration in the final report.
+- Complete final viva-portal submission checks.
+
+Normal project database and Redis data were preserved
+during these focused tests. Milestone status entries
+remain unchanged pending final requirement review.
