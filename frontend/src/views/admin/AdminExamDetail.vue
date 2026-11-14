@@ -2,6 +2,133 @@
   <div v-if="exam">
     <h2>{{ exam.name }}</h2>
     <AlertBox :text="message" :type="ok ? 'success' : 'danger'" />
+
+    <section class="card card-body mb-3">
+      <h5>Examination details and timelines</h5>
+      <p class="small text-muted">
+        Scheduling times below are entered in IST (Asia/Kolkata).
+        The application converts them to UTC for storage.
+        Leave a time blank to remove that boundary.
+      </p>
+
+      <p v-if="exam.results_published" class="text-muted">
+        Published examination details are locked.
+      </p>
+
+      <form @submit.prevent="saveDetails">
+        <fieldset :disabled="busy || exam.results_published">
+          <div class="row g-2 mb-3">
+            <div class="col-md-5">
+              <label class="form-label">Examination name</label>
+              <input
+                v-model="editForm.name"
+                class="form-control"
+                required
+              />
+            </div>
+            <div class="col-md-3">
+              <label class="form-label">Examination type</label>
+              <select v-model="editForm.exam_type" class="form-select">
+                <option value="viva">Viva</option>
+                <option value="practical">Practical</option>
+                <option value="project_demo">Project Demo</option>
+                <option value="assessment">Assessment</option>
+              </select>
+            </div>
+            <div class="col-md-2">
+              <label class="form-label">Duration (minutes)</label>
+              <input
+                v-model.number="editForm.duration_minutes"
+                type="number"
+                min="1"
+                step="1"
+                class="form-control"
+                required
+              />
+            </div>
+            <div class="col-md-2">
+              <label class="form-label">Maximum marks</label>
+              <input
+                v-model.number="editForm.max_marks"
+                type="number"
+                min="1"
+                step="1"
+                class="form-control"
+                required
+              />
+            </div>
+          </div>
+
+          <div class="mb-3">
+            <label class="form-label">Instructions</label>
+            <textarea
+              v-model="editForm.instructions"
+              class="form-control"
+              rows="2"
+            ></textarea>
+          </div>
+
+          <h6>Examiner slot creation window (IST)</h6>
+          <div class="row g-2 mb-3">
+            <div class="col-md-6">
+              <label class="form-label">Slot creation starts</label>
+              <input
+                v-model="editForm.slot_creation_start"
+                type="datetime-local"
+                class="form-control"
+              />
+            </div>
+            <div class="col-md-6">
+              <label class="form-label">Slot creation ends</label>
+              <input
+                v-model="editForm.slot_creation_end"
+                type="datetime-local"
+                class="form-control"
+              />
+            </div>
+          </div>
+
+          <h6>Student booking window (IST)</h6>
+          <div class="row g-2 mb-3">
+            <div class="col-md-6">
+              <label class="form-label">Booking starts</label>
+              <input
+                v-model="editForm.booking_start"
+                type="datetime-local"
+                class="form-control"
+              />
+            </div>
+            <div class="col-md-6">
+              <label class="form-label">Booking ends</label>
+              <input
+                v-model="editForm.booking_end"
+                type="datetime-local"
+                class="form-control"
+              />
+            </div>
+          </div>
+
+          <button class="btn btn-primary" type="submit">
+            Save examination details
+          </button>
+        </fieldset>
+      </form>
+    </section>
+
+    <section class="mb-3">
+      <h5>Delete examination</h5>
+      <p class="small text-muted">
+        Deletion is blocked by the backend if any booking
+        history exists. Published examinations are locked
+        from deletion in this interface.
+      </p>
+      <button
+        type="button"
+        class="btn btn-outline-danger"
+        :disabled="busy || exam.results_published"
+        @click="deleteExam"
+      >Delete examination</button>
+    </section>
     <div class="mb-3">
       <label class="form-label">Status</label>
       <div class="d-flex gap-2">
@@ -50,6 +177,18 @@ export default {
   data() {
     return {
       exam: null,
+      busy: false,
+      editForm: {
+        name: "",
+        exam_type: "viva",
+        duration_minutes: 30,
+        max_marks: 100,
+        instructions: "",
+        slot_creation_start: "",
+        slot_creation_end: "",
+        booking_start: "",
+        booking_end: "",
+      },
       rubrics: [],
       examiners: [],
       assignments: [],
@@ -64,10 +203,179 @@ export default {
     await this.load();
   },
   methods: {
+    utcToISTInput(value) {
+      if (!value) return "";
+
+      // Existing examination timestamps without offsets
+      // represent UTC, not the browser's local timezone.
+      const text = String(value).trim();
+      const hasOffset = /(?:Z|[+-]\d{2}:\d{2})$/i.test(text);
+      const normalized = hasOffset ? text : text + "Z";
+      const date = new Date(normalized);
+
+      if (Number.isNaN(date.getTime())) {
+        throw new Error("Invalid stored examination timestamp.");
+      }
+
+      const istMillis = date.getTime() + 330 * 60 * 1000;
+      return new Date(istMillis).toISOString().slice(0, 16);
+    },
+    istInputToUTC(value) {
+      if (!value) return null;
+
+      // An explicit +05:30 offset prevents browser timezone
+      // settings from changing the submitted instant.
+      const date = new Date(value + ":00+05:30");
+
+      if (Number.isNaN(date.getTime())) {
+        throw new Error("Invalid IST examination time.");
+      }
+
+      return date.toISOString().slice(0, 19) + "Z";
+    },
+    loadEditor() {
+      this.editForm = {
+        name: this.exam.name || "",
+        exam_type: this.exam.exam_type,
+        duration_minutes: Number(this.exam.duration_minutes),
+        max_marks: Number(this.exam.max_marks),
+        instructions: this.exam.instructions || "",
+        slot_creation_start: this.utcToISTInput(
+          this.exam.slot_creation_start
+        ),
+        slot_creation_end: this.utcToISTInput(
+          this.exam.slot_creation_end
+        ),
+        booking_start: this.utcToISTInput(
+          this.exam.booking_start
+        ),
+        booking_end: this.utcToISTInput(
+          this.exam.booking_end
+        ),
+      };
+    },
+    async saveDetails() {
+      if (!this.exam || this.busy || this.exam.results_published) {
+        return;
+      }
+
+      const form = this.editForm;
+      const name = form.name.trim();
+      const duration = Number(form.duration_minutes);
+      const maxMarks = Number(form.max_marks);
+
+      if (
+        !name ||
+        !Number.isInteger(duration) ||
+        duration < 1 ||
+        !Number.isInteger(maxMarks) ||
+        maxMarks < 1
+      ) {
+        this.ok = false;
+        this.message = (
+          "Name, positive integer duration and " +
+          "positive integer maximum marks are required."
+        );
+        return;
+      }
+
+      const validWindow = (start, end) => (
+        !start || !end || start <= end
+      );
+
+      if (
+        !validWindow(
+          form.slot_creation_start, form.slot_creation_end
+        ) ||
+        !validWindow(
+          form.booking_start, form.booking_end
+        )
+      ) {
+        this.ok = false;
+        this.message = (
+          "Each window must end at or after its start."
+        );
+        return;
+      }
+
+      this.busy = true;
+      try {
+        const payload = {
+          name,
+          exam_type: form.exam_type,
+          duration_minutes: duration,
+          max_marks: maxMarks,
+          instructions: form.instructions,
+          slot_creation_start: this.istInputToUTC(
+            form.slot_creation_start
+          ),
+          slot_creation_end: this.istInputToUTC(
+            form.slot_creation_end
+          ),
+          booking_start: this.istInputToUTC(
+            form.booking_start
+          ),
+          booking_end: this.istInputToUTC(
+            form.booking_end
+          ),
+        };
+
+        const data = await api(
+          "/api/admin/examinations/" + this.exam.id,
+          {
+            method: "PUT",
+            body: JSON.stringify(payload),
+          }
+        );
+
+        await this.load();
+        this.ok = true;
+        this.message = data.message;
+      } catch (error) {
+        this.ok = false;
+        this.message = error.message;
+      } finally {
+        this.busy = false;
+      }
+    },
+    async deleteExam() {
+      if (!this.exam || this.busy || this.exam.results_published) {
+        return;
+      }
+
+      const examId = this.exam.id;
+      const confirmed = window.prompt(
+        "Permanently delete examination #" + examId +
+        " (" + this.exam.name + ")? Type DELETE to confirm. " +
+        "Examinations with booking history cannot be deleted."
+      );
+
+      if (confirmed !== "DELETE") return;
+
+      this.busy = true;
+      try {
+        await api(
+          "/api/admin/examinations/" + examId,
+          { method: "DELETE" }
+        );
+        await this.$router.push("/admin/exams");
+      } catch (error) {
+        this.ok = false;
+        this.message = error.message;
+      } finally {
+        this.busy = false;
+      }
+    },
     async load() {
       const exams = (await api("/api/admin/examinations")).examinations;
       this.exam = exams.find((item) => String(item.id) === String(this.$route.params.id));
+      if (!this.exam) {
+        this.ok = false;
+        this.message = "Examination not found.";
+        return;
+      }
       this.status = this.exam.status;
+      this.loadEditor();
       this.rubrics = (await api("/api/admin/examinations/" + this.exam.id + "/rubrics")).rubrics;
       this.assignments = (await api("/api/admin/examinations/" + this.exam.id + "/assignments")).assignments;
       this.examiners = (await api("/api/admin/examiners")).examiners;
