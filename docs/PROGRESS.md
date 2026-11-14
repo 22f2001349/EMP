@@ -1638,3 +1638,63 @@ All seven verification suites passed.
 
 Live integration and final project sign-off
 remain pending.
+
+---
+
+## Submission Evidence Checkpoint (2026-11-14)
+
+This is an evidence snapshot, not final academic sign-off.
+Do not change M3-M8 from Partial until each requirement
+has been individually reviewed.
+
+### Verified GitHub state
+
+- Repository: 22f2001349/EMP
+- Visibility: private
+- MADII-cs2006: write permission
+- Branch: main
+- Latest published commit at checkpoint: 8232789
+- Git working tree clean
+
+### Recently verified changes
+
+- 659b969: secure examiner email invitations
+- 6e99d7e: core evaluation and publication tests
+- 8232789: self-isolating core verification database
+- Browser invitation creation passed with mocked SMTP
+- Browser activation, login and one-time-token replay passed
+- Real SMTP submission was accepted in a separate test
+- Vue production build passed
+
+### Recent automated test results
+
+- Examiner invitation: 8/8
+- JWT authentication: 30/30
+- Admin validation: 15/15
+- Admin M3 acceptance: 71/71
+- Core verification: 32/32
+- Total across these five suites: 156/156
+
+These results are a selected regression checkpoint, not
+a claim of complete official requirement coverage.
+
+### Submission work still to verify
+
+- Complete requirement-by-requirement M0-M8 acceptance
+- Reconcile old milestone statuses with current test evidence
+- Verify remaining M7 email-delivery acceptance cases
+- Review M8 cache expiry, refresh and consistency coverage
+- Finish security and frontend integration audit
+- Prepare final source-code ZIP
+- Prepare the 3-5 page project report PDF
+- Record the 3-10 minute demonstration video
+- Make the Google Drive video accessible by link
+- Include the video URL and mandatory AI usage
+  percentage declaration in the report PDF
+- Complete final viva-portal submission checks
+
+### Safety
+
+- Normal EMP database and backups were preserved
+- Core verification now uses temporary SQLite
+- No deployment or final submission sign-off claimed
