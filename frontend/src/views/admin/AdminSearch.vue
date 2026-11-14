@@ -2,7 +2,7 @@
   <div>
     <h2>Search</h2>
     <form class="row g-2 mb-3" @submit.prevent="search">
-      <div class="col-md-6"><input v-model="q" class="form-control" placeholder="Name, email, exam..." required /></div>
+      <div class="col-md-6"><input v-model="q" class="form-control" placeholder="Name, email, or record ID" required /></div>
       <div class="col-md-3">
         <select v-model="type" class="form-select">
           <option value="all">All</option>
@@ -14,6 +14,11 @@
       </div>
       <div class="col-md-3"><button class="btn btn-primary w-100">Search</button></div>
     </form>
+    <p class="small text-muted">
+      Enter a numeric ID to include exact record-ID matches.
+      Existing text searches remain available.
+      Select a category to narrow the results.
+    </p>
     <AlertBox :text="error" />
     <pre class="bg-light p-3">{{ JSON.stringify(result, null, 2) }}</pre>
   </div>

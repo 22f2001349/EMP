@@ -638,35 +638,81 @@ def reassign(booking_id):
 def search():
     query = (request.args.get("q") or "").strip()
     kind = (request.args.get("type") or "all").strip()
+
     if not query:
         return jsonify({"error": "Search query q is required."}), 400
+
     like = f"%{query}%"
+
+    # Numeric queries also match exact database record IDs.
+    # Remove leading zeros before conversion, and avoid integer
+    # overflow for values outside SQLite's signed 64-bit range.
+    exact_id = None
+    if query.isascii() and query.isdecimal():
+        digits = query.lstrip("0") or "0"
+        if len(digits) <= 19:
+            candidate = int(digits)
+            if 0 < candidate <= 9223372036854775807:
+                exact_id = candidate
+
+    def matches(id_column, *text_conditions):
+        conditions = list(text_conditions)
+        if exact_id is not None:
+            conditions.append(id_column == exact_id)
+        return or_(*conditions)
+
     result = {}
+
     if kind in ("all", "students"):
-        result["students"] = [
-            u.to_dict()
-            for u in User.query.filter(User.role == "student", or_(User.full_name.ilike(like), User.email.ilike(like))).all()
-        ]
-    if kind in ("all", "examiners"):
-        result["examiners"] = [
-            u.to_dict()
-            for u in User.query.filter(
-                User.role == "examiner",
-                or_(User.full_name.ilike(like), User.email.ilike(like), User.department.ilike(like)),
-            ).all()
-        ]
-    if kind in ("all", "examinations"):
-        result["examinations"] = [
-            e.to_dict()
-            for e in Examination.query.filter(
-                or_(Examination.name.ilike(like), Examination.exam_type.ilike(like), Examination.status.ilike(like))
-            ).all()
-        ]
-    if kind in ("all", "bookings"):
-        bookings = Booking.query.join(User, Booking.student_id == User.id).filter(
-            or_(User.full_name.ilike(like), User.email.ilike(like), Booking.status.ilike(like))
+        students = User.query.filter(
+            User.role == "student",
+            matches(
+                User.id,
+                User.full_name.ilike(like),
+                User.email.ilike(like),
+            ),
         ).all()
-        result["bookings"] = [b.to_dict() for b in bookings]
+        result["students"] = [u.to_dict() for u in students]
+
+    if kind in ("all", "examiners"):
+        examiners = User.query.filter(
+            User.role == "examiner",
+            matches(
+                User.id,
+                User.full_name.ilike(like),
+                User.email.ilike(like),
+                User.department.ilike(like),
+            ),
+        ).all()
+        result["examiners"] = [u.to_dict() for u in examiners]
+
+    if kind in ("all", "examinations"):
+        examinations = Examination.query.filter(
+            matches(
+                Examination.id,
+                Examination.name.ilike(like),
+                Examination.exam_type.ilike(like),
+                Examination.status.ilike(like),
+            ),
+        ).all()
+        result["examinations"] = [
+            examination.to_dict()
+            for examination in examinations
+        ]
+
+    if kind in ("all", "bookings"):
+        bookings = Booking.query.join(
+            User, Booking.student_id == User.id
+        ).filter(
+            matches(
+                Booking.id,
+                User.full_name.ilike(like),
+                User.email.ilike(like),
+                Booking.status.ilike(like),
+            )
+        ).all()
+        result["bookings"] = [booking.to_dict() for booking in bookings]
+
     return jsonify(result)
 
 
