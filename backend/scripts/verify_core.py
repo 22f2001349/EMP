@@ -8,6 +8,49 @@ BACKEND_DIR = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(BACKEND_DIR))
 os.chdir(BACKEND_DIR)
 
+# Keep this destructive integration test away from the normal EMP DB.
+# Isolation is established before importing application configuration.
+import atexit
+import secrets
+import tempfile
+
+_core_tempdir = tempfile.TemporaryDirectory(
+    prefix="emp-verify-core-"
+)
+atexit.register(_core_tempdir.cleanup)
+
+_core_database_url = (
+    "sqlite:///"
+    + str(Path(_core_tempdir.name) / "core.db")
+)
+
+os.environ.update({
+    "DATABASE_URL": _core_database_url,
+    "SEED_DEMO": "1",
+    "ADMIN_EMAIL": "admin@emp.local",
+    "ADMIN_PASSWORD": "Admin@123",
+    "SECRET_KEY": secrets.token_urlsafe(48),
+    "REDIS_URL": "redis://127.0.0.1:0/0",
+    "SMTP_HOST": "",
+    "SMTP_USER": "",
+    "SMTP_PASSWORD": "",
+    "ADMIN_NOTIFY_EMAIL": "",
+    "REMINDER_WEBHOOK_URL": "",
+})
+
+from config import Config
+
+if (
+    Config.SQLALCHEMY_DATABASE_URI != _core_database_url
+    or not Config.SEED_DEMO
+    or Config.SMTP_HOST
+):
+    raise RuntimeError(
+        "Core test isolation configuration failed"
+    )
+
+print("[PASS] Core test running with temporary SQLite database")
+
 from app import create_app
 
 app = create_app()

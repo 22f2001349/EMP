@@ -202,9 +202,9 @@ From the project root, activate the project's Python virtual environment and run
 python backend/scripts/verify_core.py
 ```
 
-The core verification script uses a Flask test client to check authentication, role permissions, examination management, booking restrictions, slot capacity, evaluation, and result publication. It expects the demo accounts and suitable examination data to be available in the local database.
+The core verification script automatically creates an isolated temporary SQLite database and seeds its own demo data. It does not use the regular EMP database. The temporary database is removed when the process exits. The script checks authentication, role permissions, examination management, booking restrictions, slot capacity, evaluation, and result publication.
 
-The core API verification suite completed with 31 checks passed and 0 failed.
+The core API verification suite completed with 32 checks passed and 0 failed.
 
 Additional infrastructure and background-job checks were performed separately:
 
