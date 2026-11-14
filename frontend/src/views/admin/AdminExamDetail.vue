@@ -132,15 +132,27 @@
     <div class="mb-3">
       <label class="form-label">Status</label>
       <div class="d-flex gap-2">
-        <select v-model="status" class="form-select w-auto">
+        <select
+          v-model="status"
+          class="form-select w-auto"
+          :disabled="busy || exam.results_published"
+        >
           <option value="draft">draft</option>
           <option value="slot_creation">slot_creation</option>
           <option value="booking_open">booking_open</option>
           <option value="closed">closed</option>
           <option value="completed">completed</option>
         </select>
-        <button class="btn btn-primary" @click="setStatus">Update status</button>
-        <button class="btn btn-success" @click="publish">Publish results</button>
+        <button
+          class="btn btn-primary"
+          :disabled="busy || exam.results_published"
+          @click="setStatus"
+        >Update status</button>
+        <button
+          class="btn btn-success"
+          :disabled="busy || exam.results_published"
+          @click="publish"
+        >{{ exam.results_published ? 'Results published' : 'Publish results' }}</button>
       </div>
     </div>
     <section class="mb-4">
@@ -524,27 +536,69 @@ export default {
       this.examiners = (await api("/api/admin/examiners")).examiners;
     },
     async setStatus() {
+      if (!this.exam || this.busy || this.exam.results_published) {
+        return;
+      }
+
+      this.busy = true;
+
       try {
-        const data = await api("/api/admin/examinations/" + this.exam.id + "/status", {
-          method: "POST",
-          body: JSON.stringify({ status: this.status }),
-        });
+        const data = await api(
+          "/api/admin/examinations/" + this.exam.id + "/status",
+          {
+            method: "POST",
+            body: JSON.stringify({ status: this.status }),
+          }
+        );
+
+        this.exam = data.examination;
+        this.status = this.exam.status;
         this.ok = true;
         this.message = data.message;
-        this.exam = data.examination;
       } catch (error) {
         this.ok = false;
         this.message = error.message;
+      } finally {
+        this.busy = false;
       }
     },
     async publish() {
+      if (!this.exam || this.busy || this.exam.results_published) {
+        return;
+      }
+
+      this.busy = true;
+
       try {
-        const data = await api("/api/admin/examinations/" + this.exam.id + "/publish", { method: "POST" });
+        const data = await api(
+          "/api/admin/examinations/" + this.exam.id + "/publish",
+          { method: "POST" }
+        );
+
+        if (
+          !data.examination ||
+          String(data.examination.id) !== String(this.exam.id) ||
+          !data.examination.results_published
+        ) {
+          throw new Error(
+            "Publication response was unexpected. Refresh the page to verify result status."
+          );
+        }
+
+        // The server returns the authoritative published record.
+        // Vue reacts to this update and locks the edit controls.
+        this.exam = data.examination;
+        this.status = this.exam.status;
+        this.editingRubricId = null;
+        this.examinerId = "";
+
         this.ok = true;
         this.message = data.message;
       } catch (error) {
         this.ok = false;
         this.message = error.message;
+      } finally {
+        this.busy = false;
       }
     },
     async refreshRubrics() {
@@ -734,17 +788,34 @@ export default {
     },
 
     async assign() {
+      if (
+        !this.exam ||
+        this.busy ||
+        this.exam.results_published ||
+        !this.examinerId
+      ) return;
+
+      this.busy = true;
+
       try {
-        await api("/api/admin/examinations/" + this.exam.id + "/assignments", {
-          method: "POST",
-          body: JSON.stringify({ examiner_id: Number(this.examinerId) }),
-        });
+        await api(
+          "/api/admin/examinations/" + this.exam.id + "/assignments",
+          {
+            method: "POST",
+            body: JSON.stringify({
+              examiner_id: Number(this.examinerId),
+            }),
+          }
+        );
+
+        await this.load();
         this.ok = true;
         this.message = "Examiner assigned.";
-        await this.load();
       } catch (error) {
         this.ok = false;
         this.message = error.message;
+      } finally {
+        this.busy = false;
       }
     },
   },
