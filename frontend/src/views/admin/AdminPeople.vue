@@ -131,11 +131,96 @@
           </fieldset>
         </form>
       </div>
-      <div class="col-md-6">
+      <div class="col-12 mb-4">
         <h5>Students</h5>
-        <ul>
-          <li v-for="s in students" :key="s.id">{{ s.full_name }} — {{ s.email }} ({{ s.status }})</li>
-        </ul>
+        <p class="small text-muted">
+          Edit student names or activate/deactivate accounts.
+          Deactivated students cannot sign in or use their
+          existing tokens while inactive. Booking and
+          evaluation history is retained.
+        </p>
+
+        <div class="table-responsive">
+          <table class="table table-sm align-middle">
+            <thead>
+              <tr>
+                <th>ID</th>
+                <th>Name</th>
+                <th>Email</th>
+                <th>Status</th>
+                <th>Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="s in students" :key="s.id">
+                <td>{{ s.id }}</td>
+                <td>{{ s.full_name }}</td>
+                <td>{{ s.email }}</td>
+                <td>{{ s.status }}</td>
+                <td>
+                  <div class="d-flex gap-2">
+                    <button
+                      type="button"
+                      class="btn btn-sm btn-outline-primary"
+                      :disabled="busy"
+                      @click="startStudentEdit(s)"
+                    >Edit</button>
+
+                    <button
+                      type="button"
+                      class="btn btn-sm"
+                      :class="s.status === 'active' ? 'btn-outline-danger' : 'btn-outline-success'"
+                      :disabled="busy"
+                      @click="toggleStudentStatus(s)"
+                    >
+                      {{ s.status === 'active' ? 'Deactivate' : 'Activate' }}
+                    </button>
+                  </div>
+                </td>
+              </tr>
+
+              <tr v-if="students.length === 0">
+                <td colspan="5" class="text-muted">
+                  No students found.
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <form
+          v-if="editingStudentId !== null"
+          class="card card-body mb-3"
+          @submit.prevent="saveStudentEdit"
+        >
+          <h6>Edit student</h6>
+
+          <fieldset :disabled="busy">
+            <div class="row g-2 mb-3">
+              <div class="col-md-6">
+                <label class="form-label">Full name</label>
+                <input
+                  v-model="studentEdit.full_name"
+                  class="form-control"
+                  required
+                />
+              </div>
+            </div>
+
+            <div class="d-flex gap-2">
+              <button
+                type="submit"
+                class="btn btn-primary"
+              >Save student</button>
+
+              <button
+                type="button"
+                class="btn btn-outline-secondary"
+                @click="cancelStudentEdit"
+              >Cancel</button>
+            </div>
+          </fieldset>
+        </form>
       </div>
     </div>
   </div>
@@ -157,6 +242,10 @@ export default {
         full_name: "",
         department: "",
         phone: "",
+      },
+      editingStudentId: null,
+      studentEdit: {
+        full_name: "",
       },
       message: "",
       ok: false,
@@ -265,6 +354,109 @@ export default {
 
         if (this.editingExaminerId === examiner.id) {
           this.editingExaminerId = null;
+        }
+
+        this.ok = true;
+        this.message = data.message;
+      } catch (error) {
+        this.ok = false;
+        this.message = error.message;
+      } finally {
+        this.busy = false;
+      }
+    },
+
+    startStudentEdit(student) {
+      if (this.busy) return;
+
+      this.editingStudentId = student.id;
+      this.studentEdit = {
+        full_name: student.full_name || "",
+      };
+      this.message = "";
+    },
+
+    cancelStudentEdit() {
+      if (!this.busy) {
+        this.editingStudentId = null;
+      }
+    },
+
+    async saveStudentEdit() {
+      if (this.busy || this.editingStudentId === null) return;
+
+      const fullName = String(
+        this.studentEdit.full_name || ""
+      ).trim();
+
+      if (!fullName) {
+        this.ok = false;
+        this.message = "Student name cannot be blank.";
+        return;
+      }
+
+      const studentId = this.editingStudentId;
+      this.busy = true;
+
+      try {
+        const data = await api(
+          "/api/admin/students/" + studentId,
+          {
+            method: "PUT",
+            body: JSON.stringify({
+              full_name: fullName,
+            }),
+          }
+        );
+
+        await this.load();
+        this.editingStudentId = null;
+        this.ok = true;
+        this.message = data.message;
+      } catch (error) {
+        this.ok = false;
+        this.message = error.message;
+      } finally {
+        this.busy = false;
+      }
+    },
+
+    async toggleStudentStatus(student) {
+      if (this.busy) return;
+
+      const nextStatus = student.status === "active"
+        ? "inactive" : "active";
+
+      const action = nextStatus === "inactive"
+        ? "Deactivate" : "Activate";
+
+      const confirmed = window.confirm(
+        action + " student " + student.full_name +
+        " (" + student.email + ")?" +
+        (nextStatus === "inactive"
+          ? " The student will lose access while inactive."
+          : "")
+      );
+
+      if (!confirmed) return;
+
+      this.busy = true;
+
+      try {
+        const data = await api(
+          "/api/admin/students/" + student.id,
+          {
+            method: "PUT",
+            body: JSON.stringify({
+              status: nextStatus,
+            }),
+          }
+        );
+
+        await this.load();
+
+        if (this.editingStudentId === student.id) {
+          this.editingStudentId = null;
         }
 
         this.ok = true;
