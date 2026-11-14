@@ -211,20 +211,37 @@ with app.app_context():
                 if t2:
                     token_for_eval = t2
         evh = {"Authorization": f"Bearer {token_for_eval}"}
-        ev = client.post(
-            f"/api/examiner/bookings/{booking_id}/evaluate",
-            json={"items": payload_items, "remarks": "audit"},
-            headers=evh,
-        )
+        # Simulate evaluation after every active examination slot
+        # has ended. This affects only the isolated test clock.
+        from datetime import timedelta as audit_timedelta
+        from unittest.mock import patch as audit_patch
+        from app.services.slot_time import slot_end_utc
+
+        active_audit_slots = [
+            slot for slot in seed_exam.slots
+            if slot.status != "cancelled"
+        ]
+        assert active_audit_slots, "No active audit slots"
+
+        audit_after_end = max(
+            slot_end_utc(slot) for slot in active_audit_slots
+        ) + audit_timedelta(minutes=1)
+
+        with audit_patch(
+            "app.services.evaluation_service.datetime"
+        ) as evaluation_clock:
+            evaluation_clock.utcnow.return_value = audit_after_end
+
+            ev = client.post(
+                f"/api/examiner/bookings/{booking_id}/evaluate",
+                json={"items": payload_items, "remarks": "audit"},
+                headers=evh,
+            )
         check("examiner evaluation + backend marks", ev.status_code == 200, str(ev.status_code) + " " + str(ev.get_json()))
         if ev.status_code == 200:
             total = (ev.get_json() or {}).get("evaluation", {}).get("total_marks")
             expected = round(sum(i["marks_awarded"] for i in payload_items), 2)
             check("mark total matches sum", total == expected, f"{total} vs {expected}")
-        pub = client.post(f"/api/admin/examinations/{seed_exam.id}/publish", headers=ah)
-        check("admin publish results", pub.status_code == 200)
-        res = client.get("/api/student/results", headers=nh)
-        check("student published results", res.status_code == 200 and (res.get_json() or {}).get("results"))
 
         # Use a fresh student for the reschedule test.
         stamp2 = datetime.utcnow().strftime("%H%M%S%f")
@@ -296,6 +313,34 @@ with app.app_context():
                 False,
                 f"booking status={b2.status_code}; distinct target slot available={target is not None}",
             )
+
+        # Cancel the independent rescheduling test booking.
+        # This permits legitimate publication after testing
+        # booking management without leaving pending evaluations.
+        if bid2:
+            cleanup_response = client.post(
+                f"/api/student/bookings/{bid2}/cancel",
+                headers=h3,
+            )
+            check(
+                "reschedule test booking cleanup",
+                cleanup_response.status_code == 200,
+                str(cleanup_response.get_json()),
+            )
+
+        # Publication uses the same simulated post-exam time.
+        with audit_patch(
+            "app.routes.admin.datetime"
+        ) as publication_clock:
+            publication_clock.utcnow.return_value = audit_after_end
+
+            pub = client.post(
+                f"/api/admin/examinations/{seed_exam.id}/publish",
+                headers=ah,
+            )
+        check("admin publish results", pub.status_code == 200)
+        res = client.get("/api/student/results", headers=nh)
+        check("student published results", res.status_code == 200 and (res.get_json() or {}).get("results"))
 
     failed = [r for r in results if not r[0]]
     print("\n{} passed, {} failed".format(sum(1 for r in results if r[0]), len(failed)))
