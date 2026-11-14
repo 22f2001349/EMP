@@ -20,6 +20,7 @@ from app.models import (
     db,
 )
 from app.services.booking_service import move_booking_to_slot
+from app.services.examiner_invitation import create_invited_examiner
 from app.services.export_service import ALLOWED_EXPORT_TYPES, create_export_job, resolve_export_path
 from app.services.rules import EXAM_STATUSES, EXAM_TYPES, parse_datetime, required_fields
 from config import Config
@@ -417,6 +418,15 @@ def list_examiners():
 @roles_required("admin")
 def create_examiner():
     payload = request.get_json(silent=True) or {}
+    if payload.get('invite_by_email') is True:
+        examiner, error, status = create_invited_examiner(payload)
+        if error:
+            return jsonify({'error': error}), status
+        return jsonify({
+            'message': 'Examiner invitation sent.',
+            'examiner': examiner.to_dict(),
+        }), 201
+
     missing = required_fields(payload, ["email", "password", "full_name"])
     if missing:
         return jsonify({"error": f"Missing fields: {', '.join(missing)}"}), 400

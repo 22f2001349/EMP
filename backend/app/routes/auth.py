@@ -3,8 +3,30 @@ from flask import Blueprint, g, jsonify, request
 from app.auth import create_token, login_required, roles_required
 from app.models import User, db
 from app.services.rules import required_fields
+from app.services.examiner_invitation import accept_examiner_invitation
 
 auth_bp = Blueprint("auth", __name__)
+
+
+@auth_bp.post("/accept-examiner-invite")
+def accept_examiner_invite():
+    payload = request.get_json(silent=True)
+
+    if not isinstance(payload, dict):
+        return jsonify({"error": "Invalid request."}), 400
+
+    examiner, error, status = accept_examiner_invitation(
+        payload.get("token"),
+        payload.get("password"),
+    )
+
+    if error:
+        return jsonify({"error": error}), status
+
+    return jsonify({
+        "message": "Examiner account activated.",
+        "examiner": examiner.to_dict(),
+    }), 200
 
 
 @auth_bp.post("/register")

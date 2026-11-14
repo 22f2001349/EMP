@@ -8,6 +8,7 @@ import StudentExamDetail from "./views/student/StudentExamDetail.vue";
 import StudentHistory from "./views/student/StudentHistory.vue";
 import StudentResults from "./views/student/StudentResults.vue";
 import ProfileView from "./views/ProfileView.vue";
+import ExaminerSetup from "./views/examiner/ExaminerSetup.vue";
 import ExaminerDashboard from "./views/examiner/ExaminerDashboard.vue";
 import ExaminerSlots from "./views/examiner/ExaminerSlots.vue";
 import ExaminerEvaluate from "./views/examiner/ExaminerEvaluate.vue";
@@ -24,6 +25,7 @@ const routes = [
   { path: "/", redirect: "/login" },
   { path: "/login", component: LoginView, meta: { guest: true } },
   { path: "/register", component: RegisterView, meta: { guest: true } },
+  { path: "/examiner/setup", component: ExaminerSetup },
   { path: "/student", component: StudentDashboard, meta: { role: "student" } },
   { path: "/student/exams", component: StudentExams, meta: { role: "student" } },
   { path: "/student/exams/:id", component: StudentExamDetail, meta: { role: "student" } },
