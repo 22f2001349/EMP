@@ -14,6 +14,7 @@ from app.models import (
     ExamSlot,
     Examination,
     Evaluation,
+    EvaluationItem,
     ExportJob,
     Rubric,
     User,
@@ -380,6 +381,12 @@ def update_rubric(rubric_id):
             "error": "Published examination rubrics cannot be modified."
         }), 400
 
+    # Preserve the criteria used by historical evaluations.
+    if EvaluationItem.query.filter_by(rubric_id=rubric_id).first() is not None:
+        return jsonify({
+            "error": "Rubric is referenced by evaluation records and cannot be modified."
+        }), 400
+
     payload = request.get_json(silent=True) or {}
     if payload.get("criterion_name"):
         rubric.criterion_name = payload["criterion_name"].strip()
@@ -400,6 +407,13 @@ def delete_rubric(rubric_id):
     if rubric.examination.results_published:
         return jsonify({
             "error": "Published examination rubrics cannot be modified."
+        }), 400
+
+    # Avoid deleting rubrics referenced by evaluation items.
+    # Return HTTP 400 before reaching the database foreign key.
+    if EvaluationItem.query.filter_by(rubric_id=rubric_id).first() is not None:
+        return jsonify({
+            "error": "Rubric is referenced by evaluation records and cannot be deleted."
         }), 400
 
     db.session.delete(rubric)

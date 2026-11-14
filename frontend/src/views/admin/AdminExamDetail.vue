@@ -143,15 +143,106 @@
         <button class="btn btn-success" @click="publish">Publish results</button>
       </div>
     </div>
-    <h5>Rubrics</h5>
-    <form class="row g-2 mb-3" @submit.prevent="addRubric">
-      <div class="col-md-4"><input v-model="rubric.criterion_name" class="form-control" placeholder="Criterion" required /></div>
-      <div class="col-md-2"><input v-model.number="rubric.max_marks" type="number" class="form-control" placeholder="Max" required /></div>
-      <div class="col-md-2"><button class="btn btn-outline-primary">Add</button></div>
-    </form>
-    <ul>
-      <li v-for="r in rubrics" :key="r.id">{{ r.criterion_name }} ({{ r.max_marks }})</li>
-    </ul>
+    <section class="mb-4">
+      <h5>Examination rubrics</h5>
+      <p v-if="exam.results_published" class="text-muted">
+        Published examination rubrics cannot be modified.
+      </p>
+
+      <form class="row g-2 mb-3" @submit.prevent="addRubric">
+        <div class="col-md-5">
+          <input v-model="rubric.criterion_name"
+                 class="form-control" placeholder="Criterion"
+                 required :disabled="busy || exam.results_published" />
+        </div>
+        <div class="col-md-3">
+          <input v-model.number="rubric.max_marks" type="number"
+                 min="1" step="1" class="form-control"
+                 placeholder="Maximum marks"
+                 required :disabled="busy || exam.results_published" />
+        </div>
+        <div class="col-md-2">
+          <button class="btn btn-outline-primary"
+                  :disabled="busy || exam.results_published">
+            Add rubric
+          </button>
+        </div>
+      </form>
+
+      <div class="table-responsive">
+        <table class="table table-sm align-middle">
+          <thead>
+            <tr>
+              <th>Criterion</th>
+              <th>Max marks</th>
+              <th>Weightage</th>
+              <th>Description</th>
+              <th>Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="r in rubrics" :key="r.id">
+              <td>{{ r.criterion_name }}</td>
+              <td>{{ r.max_marks }}</td>
+              <td>{{ r.weightage }}</td>
+              <td>{{ r.description }}</td>
+              <td>
+                <button type="button"
+                        class="btn btn-sm btn-outline-primary me-2"
+                        :disabled="busy || exam.results_published"
+                        @click="startRubricEdit(r)">Edit</button>
+                <button type="button"
+                        class="btn btn-sm btn-outline-danger"
+                        :disabled="busy || exam.results_published"
+                        @click="deleteRubric(r)">Delete</button>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <form v-if="editingRubricId !== null"
+            class="card card-body"
+            @submit.prevent="saveRubricEdit">
+        <h6>Edit rubric</h6>
+        <fieldset :disabled="busy || exam.results_published">
+          <div class="row g-2 mb-3">
+            <div class="col-md-5">
+              <label class="form-label">Criterion</label>
+              <input v-model="rubricEdit.criterion_name"
+                     class="form-control" required />
+            </div>
+            <div class="col-md-3">
+              <label class="form-label">Maximum marks</label>
+              <input v-model.number="rubricEdit.max_marks"
+                     type="number" min="1" step="1"
+                     class="form-control" required />
+            </div>
+            <div class="col-md-4">
+              <label class="form-label">Weightage</label>
+              <input v-model.number="rubricEdit.weightage"
+                     type="number" min="0.01" step="any"
+                     class="form-control" required />
+            </div>
+          </div>
+
+          <div class="mb-3">
+            <label class="form-label">Description</label>
+            <textarea v-model="rubricEdit.description"
+                      class="form-control"></textarea>
+          </div>
+
+          <div class="d-flex gap-2">
+            <button type="submit" class="btn btn-primary">
+              Save rubric
+            </button>
+            <button type="button"
+                    class="btn btn-outline-secondary"
+                    @click="cancelRubricEdit">Cancel</button>
+          </div>
+        </fieldset>
+      </form>
+    </section>
     <h5>Assign examiner</h5>
     <form class="row g-2 mb-3" @submit.prevent="assign">
       <div class="col-md-6">
@@ -195,6 +286,13 @@ export default {
       status: "draft",
       examinerId: "",
       rubric: { criterion_name: "", max_marks: 10 },
+      editingRubricId: null,
+      rubricEdit: {
+        criterion_name: "",
+        max_marks: 10,
+        weightage: 1,
+        description: "",
+      },
       message: "",
       ok: false,
     };
@@ -404,19 +502,143 @@ export default {
         this.message = error.message;
       }
     },
+    async refreshRubrics() {
+      const data = await api(
+        "/api/admin/examinations/" + this.exam.id + "/rubrics"
+      );
+      this.rubrics = data.rubrics;
+    },
     async addRubric() {
+      if (!this.exam || this.exam.results_published || this.busy) return;
+
+      const criterion = this.rubric.criterion_name.trim();
+      const maximum = Number(this.rubric.max_marks);
+
+      if (!criterion || !Number.isInteger(maximum) || maximum < 1) {
+        this.ok = false;
+        this.message = "A criterion and positive integer marks are required.";
+        return;
+      }
+
+      this.busy = true;
       try {
-        await api("/api/admin/examinations/" + this.exam.id + "/rubrics", {
-          method: "POST",
-          body: JSON.stringify(this.rubric),
-        });
+        await api(
+          "/api/admin/examinations/" + this.exam.id + "/rubrics",
+          {
+            method: "POST",
+            body: JSON.stringify({
+              criterion_name: criterion,
+              max_marks: maximum,
+            }),
+          }
+        );
+        await this.refreshRubrics();
+        this.rubric = { criterion_name: "", max_marks: 10 };
         this.ok = true;
         this.message = "Rubric added.";
-        this.rubric = { criterion_name: "", max_marks: 10 };
-        await this.load();
       } catch (error) {
         this.ok = false;
         this.message = error.message;
+      } finally {
+        this.busy = false;
+      }
+    },
+    startRubricEdit(rubric) {
+      if (!this.exam || this.exam.results_published || this.busy) return;
+
+      this.editingRubricId = rubric.id;
+      this.rubricEdit = {
+        criterion_name: rubric.criterion_name,
+        max_marks: Number(rubric.max_marks),
+        weightage: Number(rubric.weightage ?? 1),
+        description: rubric.description || "",
+      };
+      this.message = "";
+    },
+    cancelRubricEdit() {
+      if (!this.busy) this.editingRubricId = null;
+    },
+    async saveRubricEdit() {
+      if (
+        !this.exam ||
+        this.exam.results_published ||
+        this.busy ||
+        this.editingRubricId === null
+      ) return;
+
+      const criterion = this.rubricEdit.criterion_name.trim();
+      const maximum = Number(this.rubricEdit.max_marks);
+      const weightage = Number(this.rubricEdit.weightage);
+
+      if (
+        !criterion ||
+        !Number.isInteger(maximum) ||
+        maximum < 1 ||
+        !Number.isFinite(weightage) ||
+        weightage <= 0
+      ) {
+        this.ok = false;
+        this.message = "Provide valid criterion, marks and weightage.";
+        return;
+      }
+
+      this.busy = true;
+      try {
+        const data = await api(
+          "/api/admin/rubrics/" + this.editingRubricId,
+          {
+            method: "PUT",
+            body: JSON.stringify({
+              criterion_name: criterion,
+              max_marks: maximum,
+              weightage,
+              description: this.rubricEdit.description,
+            }),
+          }
+        );
+
+        await this.refreshRubrics();
+        this.editingRubricId = null;
+        this.ok = true;
+        this.message = data.message;
+      } catch (error) {
+        this.ok = false;
+        this.message = error.message;
+      } finally {
+        this.busy = false;
+      }
+    },
+    async deleteRubric(rubric) {
+      if (!this.exam || this.exam.results_published || this.busy) return;
+
+      const confirmation = window.prompt(
+        "Delete rubric '" + rubric.criterion_name +
+        "'? Type DELETE to confirm. " +
+        "Existing evaluations may reference this rubric."
+      );
+
+      if (confirmation !== "DELETE") return;
+
+      this.busy = true;
+      try {
+        const data = await api(
+          "/api/admin/rubrics/" + rubric.id,
+          { method: "DELETE" }
+        );
+
+        await this.refreshRubrics();
+
+        if (this.editingRubricId === rubric.id) {
+          this.editingRubricId = null;
+        }
+
+        this.ok = true;
+        this.message = data.message;
+      } catch (error) {
+        this.ok = false;
+        this.message = error.message;
+      } finally {
+        this.busy = false;
       }
     },
     async assign() {
