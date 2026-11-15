@@ -10,7 +10,7 @@
             <p v-if="!dashboard.available_examinations.length" class="text-muted">None open for booking.</p>
             <ul>
               <li v-for="exam in dashboard.available_examinations" :key="exam.id">
-                <router-link :to="'/student/exams/' + exam.id">{{ exam.name }}</router-link>
+                <router-link :to="'/student/exams/' + exam.id">{{ exam.name }} · View available slots</router-link>
                 ({{ exam.exam_type }})
               </li>
             </ul>
@@ -20,12 +20,26 @@
       <div class="col-md-6">
         <div class="card h-100">
           <div class="card-body">
-            <h5>My bookings</h5>
+            <h5>Upcoming examinations</h5>
+            <p v-if="!dashboard.upcoming_examinations.length" class="text-muted">No upcoming slots.</p>
+            <ul v-else>
+              <li v-for="exam in dashboard.upcoming_examinations" :key="exam.id">
+                <router-link :to="'/student/exams/' + exam.id">{{ exam.name }}</router-link>
+                · {{ exam.next_slot.display_date }} {{ exam.next_slot.display_start_time }} IST
+              </li>
+            </ul>
+          </div>
+        </div>
+      </div>
+      <div class="col-md-6">
+        <div class="card h-100">
+          <div class="card-body">
+            <h5>My examination schedule</h5>
             <p v-if="!dashboard.bookings.length" class="text-muted">No active bookings.</p>
             <ul>
               <li v-for="b in dashboard.bookings" :key="b.id">
                 {{ b.slot && b.slot.examination ? b.slot.examination.name : "Exam" }}
-                on {{ b.slot ? b.slot.display_date : "" }} {{ b.slot ? b.slot.display_start_time : "" }} {{ b.slot ? "IST" : "" }}
+                on {{ b.slot ? b.slot.display_date : "" }} {{ b.slot ? b.slot.display_start_time : "" }} {{ b.slot ? "IST" : "" }} ({{ b.status }})
               </li>
             </ul>
           </div>
@@ -103,7 +117,7 @@ export default {
   data() {
     return {
       error: "",
-      dashboard: { available_examinations: [], bookings: [], published_results: [] },
+      dashboard: { available_examinations: [], upcoming_examinations: [], bookings: [], published_results: [] },
       exportJobId: null,
       exportStatus: "",
       exportBusy: false,

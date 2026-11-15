@@ -2,6 +2,7 @@ from types import SimpleNamespace
 
 from flask import Blueprint, g, jsonify, request, send_file
 from sqlalchemy import or_
+from sqlalchemy.orm import selectinload
 
 from app.auth import roles_required
 from app.cache import cache_get, cache_set
@@ -12,7 +13,8 @@ from app.services.export_service import (
     create_student_export_job,
     resolve_export_path,
 )
-from app.services.rules import can_book, can_cancel_booking, parse_datetime
+from app.services.rules import can_book, can_cancel_booking, now, parse_datetime
+from app.services.slot_time import IST, UTC, slot_start_utc
 
 student_bp = Blueprint("student", __name__)
 
@@ -32,13 +34,32 @@ def _refresh_cached_booking_flags(payload):
 @student_bp.get("/dashboard")
 @roles_required("student")
 def dashboard():
-    exams = Examination.query.filter(Examination.status.in_(["booking_open", "slot_creation", "closed", "completed"])).all()
-    available = [e.to_dict() for e in exams if e.status == "booking_open"]
-    upcoming = [
-        e.to_dict()
-        for e in exams
-        if e.status in ("booking_open", "closed")
-    ]
+    exams = Examination.query.options(selectinload(Examination.slots)).filter(
+        Examination.status.in_(("booking_open", "slot_creation", "closed", "completed"))
+    ).all()
+    current = now()
+    available = [exam.to_dict() for exam in exams if can_book(exam, current)]
+    upcoming = []
+    for exam in exams:
+        if exam.status == "completed" or exam.results_published:
+            continue
+        future_slots = [
+            slot for slot in exam.slots
+            if slot.status in ("available", "full") and slot_start_utc(slot) > current
+        ]
+        if future_slots:
+            next_slot = min(future_slots, key=slot_start_utc)
+            start = slot_start_utc(next_slot)
+            display = start.replace(tzinfo=UTC).astimezone(IST)
+            upcoming.append((start, exam.id, {
+                **exam.to_dict(),
+                "next_slot": {
+                    "id": next_slot.id,
+                    "display_date": display.date().isoformat(),
+                    "display_start_time": display.strftime("%H:%M"),
+                },
+            }))
+    upcoming.sort(key=lambda item: item[:2])
     bookings = (
         Booking.query.filter_by(student_id=g.current_user.id)
         .order_by(Booking.booked_at.desc())
@@ -53,7 +74,7 @@ def dashboard():
     return jsonify(
         {
             "available_examinations": available,
-            "upcoming_examinations": upcoming,
+            "upcoming_examinations": [item for _, _, item in upcoming],
             "bookings": [b.to_dict() for b in bookings if b.status != "cancelled"],
             "published_results": results,
         }
@@ -88,17 +109,19 @@ def list_exams():
 @student_bp.get("/examinations/<int:exam_id>")
 @roles_required("student")
 def exam_detail(exam_id):
-    from app.services.slot_time import slot_start_utc
     exam = Examination.query.get_or_404(exam_id)
     if exam.status == "draft":
         return jsonify({"error": "Examination is not available."}), 404
-    slots = ExamSlot.query.filter(
-        ExamSlot.examination_id == exam.id,
-        ExamSlot.status.in_(["available", "full"]),
-    ).all()
-    slots.sort(
-        key=lambda slot: (slot_start_utc(slot), slot.id)
-    )
+    key = f"emp:student:schedule:{exam.id}"
+    slots = cache_get(key)
+    if slots is None:
+        records = ExamSlot.query.filter(
+            ExamSlot.examination_id == exam.id,
+            ExamSlot.status.in_(("available", "full")),
+        ).all()
+        records.sort(key=lambda slot: (slot_start_utc(slot), slot.id))
+        slots = [slot.to_dict() for slot in records]
+        cache_set(key, slots)
     own = (
         Booking.query.join(ExamSlot)
         .filter(
@@ -114,7 +137,7 @@ def exam_detail(exam_id):
             "booking_open": can_book(exam),
             "can_cancel": can_cancel_booking(exam),
             "my_booking": own.to_dict() if own else None,
-            "slots": [s.to_dict() for s in slots],
+            "slots": slots,
         }
     )
 
