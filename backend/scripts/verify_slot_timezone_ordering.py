@@ -7,6 +7,7 @@ No existing EMP database, SMTP, Redis, or Celery accessed.
 """
 
 import os
+import secrets
 import sys
 import tempfile
 from datetime import date, time
@@ -39,7 +40,12 @@ with tempfile.TemporaryDirectory(
 
     # Set isolation variables before importing application code.
     os.environ["DATABASE_URL"] = database_uri
+    os.environ["SECRET_KEY"] = secrets.token_urlsafe(48)
+    os.environ["ADMIN_PASSWORD"] = secrets.token_urlsafe(24)
     os.environ["SEED_DEMO"] = "0"
+
+    examiner_password = secrets.token_urlsafe(24)
+    student_password = secrets.token_urlsafe(24)
 
     from config import Config
 
@@ -81,7 +87,7 @@ with tempfile.TemporaryDirectory(
             role="examiner",
             status="active",
         )
-        examiner.set_password("OrderingExaminerPass!2030")
+        examiner.set_password(examiner_password)
 
         student = User(
             email="ordering-student@example.test",
@@ -89,7 +95,7 @@ with tempfile.TemporaryDirectory(
             role="student",
             status="active",
         )
-        student.set_password("OrderingStudentPass!2030")
+        student.set_password(student_password)
 
         db.session.add_all([course, examiner, student])
         db.session.flush()
@@ -251,11 +257,11 @@ with tempfile.TemporaryDirectory(
         )
         examiner_headers = login(
             examiner.email,
-            "OrderingExaminerPass!2030",
+            examiner_password,
         )
         student_headers = login(
             student.email,
-            "OrderingStudentPass!2030",
+            student_password,
         )
 
         responses = {

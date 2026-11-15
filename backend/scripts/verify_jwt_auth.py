@@ -1,6 +1,7 @@
 """Isolated JWT authentication and RBAC verification tests."""
 
 import os
+import secrets
 import sys
 import tempfile
 from datetime import datetime, timedelta, timezone
@@ -15,12 +16,18 @@ sys.path.insert(0, str(BACKEND_DIR))
 temp_dir = tempfile.TemporaryDirectory(prefix="emp-jwt-")
 database_path = Path(temp_dir.name) / "jwt_test.db"
 
+ADMIN_TEST_PASSWORD = secrets.token_urlsafe(24)
+INITIAL_TEST_PASSWORD = secrets.token_urlsafe(24)
+EXAMINER_TEST_PASSWORD = secrets.token_urlsafe(24)
+STUDENT_TEST_PASSWORD = secrets.token_urlsafe(24)
+VALID_TEST_PASSWORD = secrets.token_urlsafe(24)
+WRONG_TEST_PASSWORD = secrets.token_urlsafe(24)
 os.environ["DATABASE_URL"] = f"sqlite:///{database_path}"
 os.environ["SEED_DEMO"] = "0"
 os.environ["ALLOW_MANUAL_EXAMINERS"] = "1"
-os.environ["SECRET_KEY"] = "isolated-jwt-test-secret-key-2026-EMP"
+os.environ["SECRET_KEY"] = secrets.token_urlsafe(48)
 os.environ["ADMIN_EMAIL"] = "admin@jwt-test.local"
-os.environ["ADMIN_PASSWORD"] = "JwtTestAdmin@123"
+os.environ["ADMIN_PASSWORD"] = ADMIN_TEST_PASSWORD
 os.environ["TOKEN_MAX_AGE_SECONDS"] = "3600"
 
 from app import create_app
@@ -48,7 +55,7 @@ def create_user(email, name, role, status="active"):
         role=role,
         status=status,
     )
-    user.set_password("Initial@123")
+    user.set_password(INITIAL_TEST_PASSWORD)
     db.session.add(user)
     db.session.commit()
     return user
@@ -77,7 +84,7 @@ try:
             "/api/auth/login",
             json={
                 "email": "admin@jwt-test.local",
-                "password": "JwtTestAdmin@123",
+                "password": ADMIN_TEST_PASSWORD,
             },
         )
         admin_data = admin_login.get_json() or {}
@@ -92,7 +99,7 @@ try:
             "/api/auth/login",
             json={
                 "email": "examiner@jwt-test.local",
-                "password": "Initial@123",
+                "password": INITIAL_TEST_PASSWORD,
             },
         )
         examiner_token = (examiner_login.get_json() or {}).get("token")
@@ -106,7 +113,7 @@ try:
             "/api/auth/login",
             json={
                 "email": "student@jwt-test.local",
-                "password": "Initial@123",
+                "password": INITIAL_TEST_PASSWORD,
             },
         )
         student_token = (student_login.get_json() or {}).get("token")
@@ -190,7 +197,7 @@ try:
             "/api/auth/login",
             json={
                 "email": "inactive@jwt-test.local",
-                "password": "Initial@123",
+                "password": INITIAL_TEST_PASSWORD,
             },
         )
         check(
@@ -238,7 +245,7 @@ try:
         # 8. Examiner accounts can only be created by an Admin.
         examiner_payload = {
             "email": "newexaminer@jwt-test.local",
-            "password": "NewExaminer@123",
+            "password": EXAMINER_TEST_PASSWORD,
             "full_name": "New Examiner",
             "department": "Computer Science",
         }
@@ -301,7 +308,7 @@ try:
             "/api/auth/register",
             json={
                 "email": "newstudent@jwt-test.local",
-                "password": "NewStudent@123",
+                "password": STUDENT_TEST_PASSWORD,
                 "full_name": "New Student",
                 "role": "admin",
             },
@@ -323,7 +330,7 @@ try:
                 "Numeric email rejected",
                 {
                     "email": 123,
-                    "password": "ValidPass@123",
+                    "password": VALID_TEST_PASSWORD,
                     "full_name": "Test User",
                 },
             ),
@@ -331,7 +338,7 @@ try:
                 "Numeric full name rejected",
                 {
                     "email": "numericname@jwt-test.local",
-                    "password": "ValidPass@123",
+                    "password": VALID_TEST_PASSWORD,
                     "full_name": 123,
                 },
             ),
@@ -347,7 +354,7 @@ try:
                 "Blank email rejected",
                 {
                     "email": "   ",
-                    "password": "ValidPass@123",
+                    "password": VALID_TEST_PASSWORD,
                     "full_name": "Test User",
                 },
             ),
@@ -355,7 +362,7 @@ try:
                 "Blank full name rejected",
                 {
                     "email": "blankname@jwt-test.local",
-                    "password": "ValidPass@123",
+                    "password": VALID_TEST_PASSWORD,
                     "full_name": "   ",
                 },
             ),
@@ -363,7 +370,7 @@ try:
                 "Non-string phone rejected",
                 {
                     "email": "badphone@jwt-test.local",
-                    "password": "ValidPass@123",
+                    "password": VALID_TEST_PASSWORD,
                     "full_name": "Test User",
                     "phone": 12345,
                 },
@@ -382,7 +389,7 @@ try:
             "/api/auth/login",
             json={
                 "email": "student@jwt-test.local",
-                "password": "WrongPassword",
+                "password": WRONG_TEST_PASSWORD,
             },
         )
         check(

@@ -10,6 +10,8 @@ from config import Config, INSTANCE_DIR
 def create_app():
     app = Flask(__name__, instance_path=str(INSTANCE_DIR), instance_relative_config=True)
     app.config.from_object(Config)
+    if not app.config["SECRET_KEY"]:
+        raise RuntimeError("Set SECRET_KEY before starting EMP.")
     db.init_app(app)
     CORS(app, resources={r"/api/*": {"origins": "*"}})
     Config.EXPORT_DIR.mkdir(parents=True, exist_ok=True)
@@ -82,6 +84,8 @@ def ensure_admin():
     admin = User.query.filter_by(role="admin").first()
     if admin:
         return admin
+    if not Config.ADMIN_PASSWORD:
+        raise RuntimeError("Set ADMIN_PASSWORD before initializing a new EMP database.")
     admin = User(
         email=Config.ADMIN_EMAIL.lower(),
         full_name="Portal Admin",
