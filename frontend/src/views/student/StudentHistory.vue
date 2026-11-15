@@ -10,6 +10,7 @@
             <th>Date</th>
             <th>Examiner</th>
             <th>Status</th>
+            <th>Completion</th>
           </tr>
         </thead>
         <tbody>
@@ -18,6 +19,13 @@
             <td>{{ b.slot ? b.slot.display_date : "" }} {{ b.slot ? b.slot.display_start_time : "" }} {{ b.slot ? "IST" : "" }}</td>
             <td>{{ b.slot && b.slot.examiner ? b.slot.examiner.full_name : "" }}</td>
             <td>{{ b.status }}</td>
+            <td>
+              <span v-if="b.status === 'completed' && b.evaluation?.evaluated_at">
+                Evaluated {{ new Intl.DateTimeFormat('en-IN', { dateStyle: 'medium', timeZone: 'Asia/Kolkata' }).format(new Date(b.evaluation.evaluated_at)) }}
+              </span>
+              <span v-else-if="b.status === 'completed'">Completed</span>
+              <span v-else>—</span>
+            </td>
           </tr>
         </tbody>
       </table>

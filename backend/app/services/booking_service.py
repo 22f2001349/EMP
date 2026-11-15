@@ -1,3 +1,5 @@
+from sqlalchemy import case, select, update
+
 from app.models import Booking, ExamSlot, db
 from app.services.rules import can_book, can_cancel_booking
 
@@ -42,8 +44,35 @@ def book_slot(student, slot):
     if existing:
         return None, "You already have a booking for this examination."
 
-    slot.available_seats -= 1
-    refresh_slot_status(slot)
+    duplicate = (
+        select(Booking.id).join(ExamSlot, Booking.slot_id == ExamSlot.id)
+        .where(
+            Booking.student_id == student.id,
+            Booking.status.in_(("booked", "completed")),
+            ExamSlot.examination_id == exam.id,
+        )
+        .correlate(None)
+        .exists()
+    )
+    # Recheck capacity and duplicate bookings in the atomic seat update.
+    reserved = db.session.execute(
+        update(ExamSlot)
+        .where(
+            ExamSlot.id == slot.id,
+            ExamSlot.status == "available",
+            ExamSlot.available_seats > 0,
+            ~duplicate,
+        )
+        .values(
+            available_seats=ExamSlot.available_seats - 1,
+            status=case((ExamSlot.available_seats == 1, "full"), else_="available"),
+        )
+        .execution_options(synchronize_session=False)
+    )
+    if reserved.rowcount != 1:
+        db.session.rollback()
+        return None, "The slot is no longer available or you already have a booking for this examination."
+
     booking = Booking(student_id=student.id, slot_id=slot.id, status="booked")
     db.session.add(booking)
     db.session.commit()
