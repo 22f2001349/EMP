@@ -1,6 +1,7 @@
 from datetime import datetime
 
 from flask_sqlalchemy import SQLAlchemy
+from sqlalchemy import event
 from werkzeug.security import check_password_hash, generate_password_hash
 
 db = SQLAlchemy()
@@ -39,6 +40,22 @@ class User(db.Model):
         if include_private:
             data["password_set"] = bool(self.password_hash)
         return data
+
+
+class ExaminerProfile(db.Model):
+    __tablename__ = "examiner_profiles"
+
+    user_id = db.Column(db.Integer, db.ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    invited_at = db.Column(db.DateTime, nullable=True)
+    approved_at = db.Column(db.DateTime, nullable=True)
+
+    user = db.relationship("User", backref=db.backref("examiner_profile", uselist=False))
+
+
+@event.listens_for(User, "after_insert")
+def create_examiner_profile(mapper, connection, user):
+    if user.role == "examiner":
+        connection.execute(ExaminerProfile.__table__.insert().values(user_id=user.id))
 
 
 class Course(db.Model):

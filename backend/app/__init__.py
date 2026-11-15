@@ -1,8 +1,9 @@
 from flask import Flask, jsonify
 from flask_cors import CORS
-from sqlalchemy import event
+from sqlalchemy import event, select
+from sqlalchemy.dialects.sqlite import insert
 
-from app.models import User, db
+from app.models import ExaminerProfile, User, db
 from config import Config, INSTANCE_DIR
 
 
@@ -55,6 +56,7 @@ def create_app():
     with app.app_context():
         _register_sqlite_foreign_keys()
         db.create_all()
+        backfill_examiner_profiles()
         ensure_admin()
         if Config.SEED_DEMO:
             from app.seed import seed_demo_data
@@ -62,6 +64,18 @@ def create_app():
             seed_demo_data()
 
     return app
+
+
+def backfill_examiner_profiles():
+    missing = select(User.id).where(
+        User.role == "examiner",
+        ~select(ExaminerProfile.user_id).where(ExaminerProfile.user_id == User.id).exists(),
+    )
+    if not db.session.scalar(select(missing.exists())):
+        return
+    statement = insert(ExaminerProfile).from_select(["user_id"], missing)
+    db.session.execute(statement.on_conflict_do_nothing())
+    db.session.commit()
 
 
 def ensure_admin():
