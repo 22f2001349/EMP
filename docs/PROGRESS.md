@@ -18,15 +18,15 @@ project milestone instructions.
 
 | Milestone | Official area | Weight | Current status |
 |---|---|---:|---|
-| M0 | GitHub Repository Setup | 5% | Complete |
+| M0 | GitHub Repository Setup | 5% | Repository verified; Git Tracker confirmation pending |
 | M1 | Database Models and Schema | 15% | Complete |
 | M2 | Authentication and RBAC | 10% | Complete |
-| M3 | Admin Dashboard and Examination Management | 15% | Partial |
-| M4 | Examiner Dashboard and Slot Management | 15% | Partial |
-| M5 | Student Dashboard and Slot Booking | 13% | Partial |
-| M6 | Booking History and Evaluation Tracking | 12% | Partial |
-| M7 | Backend Jobs: Celery + Redis | 10% | Partial |
-| M8 | API Performance Optimization and Redis Caching | 5% | Partial |
+| M3 | Admin Dashboard and Examination Management | 15% | Complete (verified) |
+| M4 | Examiner Dashboard and Slot Management | 15% | Complete (verified) |
+| M5 | Student Dashboard and Slot Booking | 13% | Complete (verified) |
+| M6 | Booking History and Evaluation Tracking | 12% | Complete (verified) |
+| M7 | Backend Jobs: Celery + Redis | 10% | Complete (verified in isolated runtime) |
+| M8 | API Performance Optimization and Redis Caching | 5% | Complete (verified) |
 
 **Status convention**
 
@@ -35,6 +35,30 @@ project milestone instructions.
       or remaining work still need verification.
 - [ ] Pending: work has not yet been verified.
 - [!] Blocked: progress depends on an unresolved external issue.
+
+## Milestone acceptance, 15 November 2026
+
+The previous engineering checkpoints below record the state at their own dates. This section reflects the code reviewed against the official milestone brief and project statement.
+
+| Milestone | Evidence |
+|---|---|
+| M0 | Private repository `22f2001349/EMP`; README, optional `.gitignore`, and published setup verified. GitHub reports write access for `MADII-cs2006`. The course Git Tracker registration still needs confirmation in the student account. |
+| M1 | SQLAlchemy schema covers the required tables and relationships. The examiner profile has a dedicated one-to-one table linked to `User`, which stores name and contact data. Flask startup seeds the configured administrator, creates the profile table, and backfills existing examiners. A disposable database verified the backfill. |
+| M2 | Student registration assigns only the student role. Administrators are seeded and examiner onboarding is administrator-controlled. JWT authentication, role restrictions, inactive-account handling, and role dashboard routing were verified. `verify_jwt_auth.py` has 30 checks. |
+| M3 | Dashboard has six totals, including all booking records. The admin can manage courses, exams, rubrics, examiners, students and slots, set exam windows and phases, search by name or ID, view historical records, reschedule bookings and reassign examiners. Admin slot edits and cancellations are limited to the pre-booking phase. Cancellation preserves the original slot and booking records. `verify_admin_m3.py` has 77 checks. |
+| M4 | An admin sends a one-time password setup link via email and approves the account after setup. The examiner dashboard shows assigned exams, created slots, bookings and pending evaluations. Examiner slot creation, edits, cancellation, roster access and evaluation are limited by ownership, exam phase and timing rules. `verify_examiner_invitation.py`, `verify_slot_validation.py`, and `verify_m4_m6_acceptance.py` provide regression evidence. |
+| M5 | Students can register, sign in, edit their profile, browse and filter exams, view slots, book and cancel, see upcoming exams and their schedule, and view history, published results and feedback. Full slots, duplicates and closed booking windows are rejected. Broader student coverage is in `verify_core.py` and `verify_m4_m6_acceptance.py`. |
+| M6 | Exam and booking states, complete per-student history, seat capacity, role-specific record access, rescheduling and reassignment, and persisted evaluations and remarks are covered by `verify_m4_m6_acceptance.py` (115 checks). The seat reservation also rejects concurrent last-seat and duplicate requests. |
+| M7 | A real Redis broker and Celery worker ran reminder, monthly HTML report and CSV export jobs. A local STARTTLS SMTP inbox received the examiner setup link, student reminder and admin report. A short-interval live Beat test verified broker dispatch, and the configured daily and first-of-month schedules were checked. Student export reached completion and downloaded through the normal endpoint. Fresh installs need the Redis transport dependencies in `requirements.txt`. A real external inbox still requires local SMTP credentials and a delivery check. |
+| M8 | Real Redis verified cache hits, TTL and write invalidation for admin totals, student schedules and examiner rubrics. `verify_cache_freshness.py` covers freshness of the time-dependent catalog flags. |
+
+The Vue production build passed. The built dashboard pages and the new admin slot and approval controls were exercised in a DOM runtime. Functional SMTP checks used an isolated inbox; configure the actual deployment inbox before a live demonstration.
+
+The final submission additionally requires the source ZIP, a 3–5 page report including the student's AI-use declaration, a 3–10 minute video with an accessible Google Drive link in the report, and the Viva portal submission.
+
+## Earlier milestone notes
+
+The notes below record earlier implementation stages. The acceptance table above gives the current status.
 
 ## M0 — GitHub Repository Setup (5%)
 
