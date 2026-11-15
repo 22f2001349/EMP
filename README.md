@@ -4,6 +4,10 @@
 **Institution:** IIT Madras  
 **Term:** September 2026
 
+## GitHub milestone tracking
+
+The private repository is `22f2001349/EMP`. The course collaborator `MADII-cs2006` has write access. Confirm the repository registration through the IIT Madras Git Tracker.
+
 ## Overview
 
 The Examination Management Portal (EMP) is a web application for managing examinations, scheduling examination slots, booking student appointments, evaluating student performance, and publishing results.
@@ -148,6 +152,8 @@ python -m pip install -r requirements.txt
 
 Create a local `.env` file using `.env.example` as a reference. Configure the required database, authentication, demo-seeding, Redis, and Celery settings according to the application's configuration.
 
+For the examiner invitation and scheduled report workflows, configure a STARTTLS SMTP server and `SMTP_FROM`, set `ADMIN_NOTIFY_EMAIL` to the reporting inbox, and set `EXAMINER_SETUP_URL` to the frontend's `/examiner/setup` URL. Use HTTPS for a shared frontend. The examiner follows the emailed one-time link and sets their password. In **Admin → People**, select **Approve** to enable access. Existing active accounts continue to work. `ALLOW_MANUAL_EXAMINERS=1` enables the legacy manual API for local testing only.
+
 Do not commit secrets or your local `.env` file to the repository.
 
 ### 4. Start the backend
@@ -180,19 +186,22 @@ Open the local URL printed by Vite, normally:
 
 The Vite development server is configured to proxy API requests to the Flask backend. Confirm that the backend is running on the configured API port.
 
+## Start background jobs
+
+With Redis running at `REDIS_URL`, start both processes in separate terminals from `backend/`:
+
+```bash
+celery -A celery_app:celery worker --loglevel=info
+celery -A celery_app:celery beat --loglevel=info
+```
+
+Run both with the same `.env` settings as Flask. The API and worker need access to the same SQLite database and export/report directories.
+
 ## Demo Accounts
 
 Demo data is intended for local development only. Set `SEED_DEMO=1` in the local `.env` file before initializing an empty database. The seed routine skips demo-data creation if a course already exists, so enabling seeding does not automatically populate an existing database.
 
-| Role | Email | Password |
-| --- | --- | --- |
-| Admin | `admin@emp.local` | Value configured through `ADMIN_PASSWORD` |
-| Examiner | `examiner1@emp.local` | `Examiner@123` |
-| Examiner | `examiner2@emp.local` | `Examiner@123` |
-| Student | `student1@emp.local` | `Student@123` |
-| Student | `student2@emp.local` | `Student@123` |
-
-These credentials are for local testing only. Change default passwords before any shared or deployed use. The admin account is initialized separately from the examiner and student demo records.
+The application seeds the administrator from local configuration. The development seeder creates the sample examiner and student accounts. Use that data only in an isolated development database.
 
 ## Verification
 
@@ -206,28 +215,11 @@ The core verification script automatically creates an isolated temporary SQLite 
 
 The core API verification suite completed with 32 checks passed and 0 failed.
 
-Additional infrastructure and background-job checks were performed separately:
-
-- Redis connectivity, cache read/write, TTL expiry, and SQLAlchemy after-commit cache invalidation were tested successfully.
-- Celery worker connectivity, task registration, task execution, and failure handling were tested.
-- The monthly report task executed and generated a report for October 2026.
-- A CSV export job completed successfully, and export failure handling was tested.
-- The reminder task executed and identified 16 students and 0 examiners. External email and webhook delivery were skipped because those integrations are not configured.
-
-The production Celery Beat dispatch schedule still requires end-to-end verification. Reminder eligibility and delivery, report content edge cases, and additional CSV export edge cases also remain subject to further testing.
+The mandatory workflows were checked with isolated SQLite, a Vue production build, and a live Redis broker, Celery worker and SMTP inbox. The real worker processed reminder, monthly HTML report, and CSV export jobs. A short test schedule verified Beat dispatch; the application schedule remains configured for daily reminders and the first-of-month report in Asia/Kolkata.
 
 ## Implementation Status
 
-Development and verification are ongoing. Completed checks and remaining work are tracked in `docs/PROGRESS.md`.
-
-The following areas still require verification or completion before final submission:
-
-- End-to-end dispatch through the configured production Celery Beat schedule.
-- Reminder eligibility and external email/webhook delivery.
-- Monthly report content and edge cases.
-- CSV export edge cases and acceptance checks.
-- Backend and frontend validation.
-- Required submission documentation and final application audit.
+The code and evidence for the mandatory milestones are documented in `docs/PROGRESS.md`. The course Git Tracker registration, the external inbox configuration, and the final project submission are checked separately through the student account and local setup.
 
 Refer to `docs/PROGRESS.md` for the current development status and remaining tasks.
 
