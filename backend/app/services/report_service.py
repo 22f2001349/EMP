@@ -2,13 +2,14 @@ import logging
 import smtplib
 from email.mime.text import MIMEText
 from calendar import monthrange
+from collections import Counter
 from pathlib import Path
 from datetime import datetime, timedelta
 from html import escape
 from statistics import mean
 
-from app.models import Booking, Course, Evaluation, Examination, ExamSlot, User
-from app.services.slot_time import slot_in_ist, slot_timezone_name
+from app.models import Booking, Course, Evaluation, Examination, ExamSlot, User, db
+from app.services.slot_time import IST, slot_end_utc, slot_in_ist, slot_timezone_name
 from config import Config
 
 
@@ -22,11 +23,9 @@ def _month_bounds(year, month):
 def collect_monthly_stats(year=None, month=None):
     now = datetime.utcnow()
     if year is None or month is None:
-        if now.day == 1:
-            month = 12 if now.month == 1 else now.month - 1
-            year = now.year - 1 if now.month == 1 else now.year
-        else:
-            year, month = now.year, now.month
+        local_now = datetime.now(IST)
+        period = local_now - timedelta(days=1) if local_now.day == 1 else local_now
+        year, month = period.year, period.month
     start, end = _month_bounds(year, month)
 
     exams = Examination.query.all()
@@ -54,19 +53,32 @@ def collect_monthly_stats(year=None, month=None):
         ).date()
         <= end.date()
     ]
-    conducted_exam_ids = {
-        slot.examination_id for slot in completed_slots
-    }
-    participant_ids = {
-        booking.student_id
-        for slot in completed_slots
-        for booking in slot.bookings
+    conducted_exam_ids = {slot.examination_id for slot in completed_slots}
+    completed_bookings = [
+        booking for slot in completed_slots for booking in slot.bookings
         if booking.status == "completed"
-    }
-    involved_examiner_ids = {
-        slot.examiner_id for slot in completed_slots
-        if slot.examiner_id is not None
-    }
+    ]
+    participant_ids = {booking.student_id for booking in completed_bookings}
+    examiner_slots = Counter(slot.examiner_id for slot in completed_slots)
+    examiner_ranking = sorted(examiner_slots.items(), key=lambda entry: (-entry[1], entry[0]))[:5]
+    active_examiners = [
+        {"name": db.session.get(User, examiner_id).full_name, "slots": count}
+        for examiner_id, count in examiner_ranking
+    ]
+    pending_evaluations = Booking.query.join(ExamSlot).filter(
+        Booking.status == "booked",
+        ExamSlot.slot_date >= start.date() - timedelta(days=1),
+        ExamSlot.slot_date <= end.date(),
+        ExamSlot.status != "cancelled",
+        ~Booking.evaluation.has(),
+    ).all()
+    pending_count = sum(
+        slot_end_utc(booking.slot) <= now
+        and start.date() <= slot_in_ist(
+            booking.slot.slot_date, booking.slot.start_time, slot_timezone_name(booking.slot)
+        ).date() <= end.date()
+        for booking in pending_evaluations
+    )
 
     bookings = Booking.query.filter(Booking.booked_at >= start, Booking.booked_at <= end).all()
     evaluations = Evaluation.query.filter(
@@ -124,7 +136,10 @@ def collect_monthly_stats(year=None, month=None):
             "examinations": len(exams),
             "examinations_conducted": len(conducted_exam_ids),
             "participants": len(participant_ids),
-            "examiners_involved": len(involved_examiner_ids),
+            "examiners_involved": len(examiner_slots),
+            "students_evaluated": len({evaluation.student_id for evaluation in evaluations}),
+            "completed_bookings": len(completed_bookings),
+            "pending_evaluations": pending_count,
             "students": User.query.filter_by(role="student").count(),
             "bookings_in_period": len(bookings),
             "cancellations_in_period": sum(1 for b in bookings if b.status == "cancelled"),
@@ -133,6 +148,7 @@ def collect_monthly_stats(year=None, month=None):
         },
         "examinations": exam_rows,
         "ranking": ranking[:20],
+        "active_examiners": active_examiners,
     }
 
 
@@ -146,6 +162,10 @@ def render_monthly_html(stats):
         f"<tr><td>{r['rank']}</td><td>{escape(str(r['name']))}</td><td>{escape(str(r['email']))}</td>"
         f"<td>{r['attempts']}</td><td>{r['average']}</td><td>{r['total']}</td></tr>"
         for r in stats["ranking"]
+    )
+    examiner_rows = "".join(
+        f"<li>{escape(examiner['name'])}: {examiner['slots']} completed slots</li>"
+        for examiner in stats["active_examiners"]
     )
     t = stats["totals"]
     return f"""<!DOCTYPE html>
@@ -162,11 +182,16 @@ td,th{{border:1px solid #ccc;padding:6px;text-align:left}}</style></head>
 <li>Participants this month: {t['participants']}</li>
 <li>Examiners involved this month: {t['examiners_involved']}</li>
 <li>Students: {t['students']}</li>
+<li>Students evaluated: {t['students_evaluated']}</li>
+<li>Completed bookings: {t['completed_bookings']}</li>
+<li>Pending evaluations: {t['pending_evaluations']}</li>
 <li>Bookings in period: {t['bookings_in_period']}</li>
 <li>Cancellations in period: {t['cancellations_in_period']}</li>
 <li>Evaluations in period: {t['evaluations_in_period']}</li>
 <li>Average score: {t['average_score']}</li>
 </ul>
+<h2>Most active examiners</h2>
+<ul>{examiner_rows or "<li>No completed slots this month.</li>"}</ul>
 <h2>Examination activity</h2>
 <table><thead><tr><th>ID</th><th>Name</th><th>Type</th><th>Bookings</th><th>Evaluations</th><th>Average</th></tr></thead>
 <tbody>{rows}</tbody></table>
