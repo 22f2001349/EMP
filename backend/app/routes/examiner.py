@@ -1,8 +1,9 @@
-from datetime import date, datetime, time
+from datetime import datetime
 
 from flask import Blueprint, g, jsonify, request
 
 from app.auth import roles_required
+from app.cache import cache_get, cache_set
 from app.models import Booking, ExamAssignment, ExamSlot, Examination, Evaluation, Rubric, db
 from app.services.booking_service import complete_slot
 from app.services.evaluation_service import submit_evaluation
@@ -10,64 +11,9 @@ from app.services.rules import can_create_slots, can_update_slots, required_fiel
 from app.services.slot_time import slot_end_utc
 from app.models import SlotTimezone
 from app.services.slot_time import IST_NAME
-from app.services.slot_time import calendar_date, slot_timezone_name
+from app.services.slot_management import cancel_slot, edit_slot, validate_slot_schedule
 
 examiner_bp = Blueprint("examiner", __name__)
-
-
-def parse_date(value):
-    if not isinstance(value, str):
-        raise ValueError("Invalid date.")
-    parsed = datetime.strptime(value, "%Y-%m-%d").date()
-    if parsed.isoformat() != value:
-        raise ValueError("Invalid date.")
-    return parsed
-
-
-def parse_time(value):
-    if not isinstance(value, str):
-        raise ValueError("Invalid time.")
-    for fmt in ("%H:%M", "%H:%M:%S"):
-        try:
-            parsed = datetime.strptime(value, fmt).time()
-        except ValueError:
-            continue
-        if parsed.strftime(fmt) == value:
-            return parsed
-    raise ValueError("Invalid time.")
-
-
-def validate_slot_schedule(payload, slot=None):
-    try:
-        day = (
-            parse_date(payload["slot_date"])
-            if "slot_date" in payload
-            else slot.slot_date if slot is not None else None
-        )
-        start = (
-            parse_time(payload["start_time"])
-            if "start_time" in payload
-            else slot.start_time if slot is not None else None
-        )
-        end = (
-            parse_time(payload["end_time"])
-            if "end_time" in payload
-            else slot.end_time if slot is not None else None
-        )
-    except (ValueError, TypeError, AttributeError):
-        return None, "Invalid slot date or time. Use YYYY-MM-DD and HH:MM."
-
-    if day is None or start is None or end is None:
-        return None, "Slot date, start time and end time are required."
-    if start >= end:
-        return None, "End time must be later than start time."
-    time_basis = (
-        IST_NAME if slot is None else slot_timezone_name(slot)
-    )
-    if day < calendar_date(time_basis):
-        return None, "Slot date cannot be in the past."
-
-    return (day, start, end), None
 
 
 def assigned_exam_ids(examiner_id):
@@ -188,36 +134,9 @@ def update_slot(slot_id):
     slot = ExamSlot.query.get_or_404(slot_id)
     if slot.examiner_id != g.current_user.id:
         return jsonify({"error": "You can edit only your own slots."}), 403
-    exam = slot.examination
-    if exam.results_published:
-        return jsonify({"error": "Published examination slots cannot be modified."}), 400
-    if not can_update_slots(exam):
-        return jsonify({"error": "Slots cannot be changed after booking has started."}), 400
-    payload = request.get_json(silent=True) or {}
-    schedule, error = validate_slot_schedule(payload, slot)
+    error = edit_slot(slot, request.get_json(silent=True) or {})
     if error:
         return jsonify({"error": error}), 400
-
-    new_cap = None
-    if payload.get("max_capacity") is not None:
-        try:
-            new_cap = int(payload["max_capacity"])
-        except (TypeError, ValueError, OverflowError):
-            return jsonify({"error": "Capacity must be an integer."}), 400
-        if new_cap < 1:
-            return jsonify({"error": "Capacity must be at least 1."}), 400
-        booked = slot.max_capacity - slot.available_seats
-        if new_cap < booked:
-            return jsonify({"error": "Capacity cannot be less than already booked seats."}), 400
-
-    slot.slot_date, slot.start_time, slot.end_time = schedule
-    if new_cap is not None:
-        slot.max_capacity = new_cap
-        slot.available_seats = new_cap - booked
-        slot.status = "full" if slot.available_seats <= 0 else "available"
-    if "meeting_link" in payload:
-        slot.meeting_link = str(payload["meeting_link"]).strip()
-    db.session.commit()
     return jsonify({"message": "Slot updated.", "slot": slot.to_dict()})
 
 
@@ -227,14 +146,9 @@ def delete_slot(slot_id):
     slot = ExamSlot.query.get_or_404(slot_id)
     if slot.examiner_id != g.current_user.id:
         return jsonify({"error": "You can remove only your own slots."}), 403
-    if slot.examination.results_published:
-        return jsonify({"error": "Published examination slots cannot be modified."}), 400
-    if not can_update_slots(slot.examination):
-        return jsonify({"error": "Slots cannot be removed after booking has started."}), 400
-    if Booking.query.filter_by(slot_id=slot.id, status="booked").first():
-        return jsonify({"error": "Cannot remove a slot that already has bookings."}), 400
-    slot.status = "cancelled"
-    db.session.commit()
+    error = cancel_slot(slot)
+    if error:
+        return jsonify({"error": error}), 400
     return jsonify({"message": "Slot cancelled."})
 
 
@@ -244,7 +158,11 @@ def slot_bookings(slot_id):
     slot = ExamSlot.query.get_or_404(slot_id)
     if slot.examiner_id != g.current_user.id:
         return jsonify({"error": "You can view only your own slots."}), 403
-    rubrics = [r.to_dict() for r in Rubric.query.filter_by(examination_id=slot.examination_id).all()]
+    key = f"emp:examiner:rubrics:{slot.examination_id}"
+    rubrics = cache_get(key)
+    if rubrics is None:
+        rubrics = [r.to_dict() for r in Rubric.query.filter_by(examination_id=slot.examination_id).all()]
+        cache_set(key, rubrics)
     bookings = Booking.query.filter(
         Booking.slot_id == slot.id, Booking.status != "cancelled"
     ).all()

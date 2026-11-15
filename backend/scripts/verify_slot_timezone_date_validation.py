@@ -7,23 +7,17 @@ import sys
 from datetime import date, datetime, time, timezone
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import patch
 
 BACKEND = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(BACKEND))
 
-from app.routes import examiner as examiner_routes
+from app.services.slot_management import validate_slot_schedule
 from app.services.slot_time import calendar_date
 
 # At 20:00 UTC on January 1, it is already January 2 IST.
 fixed_instant = datetime(
     2030, 1, 1, 20, 0, tzinfo=timezone.utc
 )
-
-class FixedUTCDate(date):
-    @classmethod
-    def today(cls):
-        return date(2030, 1, 1)
 
 def slot_with_zone(zone):
     metadata = (
@@ -95,52 +89,39 @@ print("\n===== IST CALENDAR REGRESSION CONTRACT =====")
 def controlled_calendar(name):
     return calendar_date(name, instant=fixed_instant)
 
-with (
-    patch.object(
-        examiner_routes, "date", FixedUTCDate
-    ),
-    patch.object(
-        examiner_routes,
-        "calendar_date",
-        side_effect=controlled_calendar,
-        create=True,
-    ),
-):
-    for label, slot, day, start, end, expected in cases:
-        payload = {
-            "slot_date": day,
-            "start_time": start,
-            "end_time": end,
-        }
+for label, slot, day, start, end, expected in cases:
+    payload = {
+        "slot_date": day,
+        "start_time": start,
+        "end_time": end,
+    }
 
-        try:
-            schedule, error = (
-                examiner_routes.validate_slot_schedule(
-                    payload, slot=slot
-                )
-            )
-
-            if expected == "ok":
-                passed = schedule is not None and error is None
-            elif expected == "past":
-                passed = (
-                    schedule is None
-                    and error == "Slot date cannot be in the past."
-                )
-            else:
-                passed = schedule is None and bool(error)
-
-        except Exception as exc:
-            passed = False
-            error = repr(exc)
-
-        print(
-            f"[{'PASS' if passed else 'FAIL'}] {label}"
+    try:
+        schedule, error = (
+            validate_slot_schedule(payload, slot=slot, today=controlled_calendar)
         )
 
-        if not passed:
-            print(f"       Actual error: {error!r}")
-            failed += 1
+        if expected == "ok":
+            passed = schedule is not None and error is None
+        elif expected == "past":
+            passed = (
+                schedule is None
+                and error == "Slot date cannot be in the past."
+            )
+        else:
+            passed = schedule is None and bool(error)
+
+    except Exception as exc:
+        passed = False
+        error = repr(exc)
+
+    print(
+        f"[{'PASS' if passed else 'FAIL'}] {label}"
+    )
+
+    if not passed:
+        print(f"       Actual error: {error!r}")
+        failed += 1
 
 print("\n===== DATE VALIDATION SUMMARY =====")
 print(f"Passed: {len(cases) - failed}")

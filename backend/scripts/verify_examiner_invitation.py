@@ -1,6 +1,7 @@
 """Isolated examiner invitation contract tests. No real email or production DB."""
 
 import os
+import secrets
 import re
 import sys
 import tempfile
@@ -16,11 +17,21 @@ sys.path.insert(0, str(ROOT))
 TEMP = tempfile.TemporaryDirectory(prefix="emp-invite-test-")
 DB_PATH = Path(TEMP.name) / "invitation-test.db"
 
+ADMIN_TEST_PASSWORD = secrets.token_urlsafe(24)
+LEGACY_TEST_PASSWORD = secrets.token_urlsafe(24)
+EXAMINER_TEST_PASSWORD = secrets.token_urlsafe(24)
+REPLAY_TEST_PASSWORD = secrets.token_urlsafe(24)
+MANUAL_TEST_PASSWORD = secrets.token_urlsafe(24)
+TEMPORARY_TEST_PASSWORD = secrets.token_urlsafe(24)
+VALID_TEST_PASSWORD = secrets.token_urlsafe(24)
+STRONG_TEST_PASSWORD = secrets.token_urlsafe(24)
+ALTERNATIVE_TEST_PASSWORD = secrets.token_urlsafe(24)
 os.environ["DATABASE_URL"] = f"sqlite:///{DB_PATH}"
 os.environ["SEED_DEMO"] = "0"
-os.environ["SECRET_KEY"] = "isolated-invitation-test-" + "x" * 40
+os.environ["ALLOW_MANUAL_EXAMINERS"] = "1"
+os.environ["SECRET_KEY"] = secrets.token_urlsafe(48)
 os.environ["ADMIN_EMAIL"] = "admin@invite-test.invalid"
-os.environ["ADMIN_PASSWORD"] = "AdminTestPassword123!"
+os.environ["ADMIN_PASSWORD"] = ADMIN_TEST_PASSWORD
 os.environ["SMTP_HOST"] = "smtp.invite-test.invalid"
 os.environ["SMTP_PORT"] = "587"
 os.environ["SMTP_FROM"] = "noreply@invite-test.invalid"
@@ -67,7 +78,7 @@ class ExaminerInvitationTests(unittest.TestCase):
             )
             db.session.add(admin)
 
-        admin.set_password("AdminTestPassword123!")
+        admin.set_password(ADMIN_TEST_PASSWORD)
         db.session.commit()
 
         cls.client = cls.app.test_client()
@@ -76,7 +87,7 @@ class ExaminerInvitationTests(unittest.TestCase):
             "/api/auth/login",
             json={
                 "email": "admin@invite-test.invalid",
-                "password": "AdminTestPassword123!",
+                "password": ADMIN_TEST_PASSWORD,
             },
         )
 
@@ -100,7 +111,7 @@ class ExaminerInvitationTests(unittest.TestCase):
             json={
                 "email": "legacy@invite-test.invalid",
                 "full_name": "Legacy Examiner",
-                "password": "LegacyPassword123!",
+                "password": LEGACY_TEST_PASSWORD,
             },
         )
 
@@ -134,7 +145,13 @@ class ExaminerInvitationTests(unittest.TestCase):
             ).first()
 
             self.assertIsNotNone(examiner)
-            self.assertEqual(examiner.status, "inactive")
+            self.assertEqual(examiner.status, "invited")
+            self.assertIsNotNone(examiner.examiner_profile.invited_at)
+            premature = self.client.put(
+                f"/api/admin/examiners/{examiner.id}", headers=self.headers,
+                json={"status": "active", "password": EXAMINER_TEST_PASSWORD},
+            )
+            self.assertEqual(premature.status_code, 400)
 
             connection = smtp.return_value.__enter__.return_value
             connection.sendmail.assert_called_once()
@@ -158,39 +175,60 @@ class ExaminerInvitationTests(unittest.TestCase):
             token = tokens[0]
 
             self.assertNotIn(
-                "LegacyPassword123!", body
+                LEGACY_TEST_PASSWORD, body
             )
 
         accepted = self.client.post(
             "/api/auth/accept-examiner-invite",
             json={
                 "token": token,
-                "password": "NewExaminerPassword123!",
+                "password": EXAMINER_TEST_PASSWORD,
             },
         )
 
         self.assertEqual(accepted.status_code, 200)
 
         db.session.refresh(examiner)
-        self.assertEqual(examiner.status, "active")
+        self.assertEqual(examiner.status, "pending_approval")
+        self.assertEqual(self.client.post(
+            "/api/auth/login", json={"email": examiner.email, "password": EXAMINER_TEST_PASSWORD},
+        ).status_code, 403)
+        denied = self.client.put(f"/api/admin/examiners/{examiner.id}", json={"status": "active"})
+        self.assertEqual(denied.status_code, 401)
+        approved = self.client.put(
+            f"/api/admin/examiners/{examiner.id}", headers=self.headers, json={"status": "active"},
+        )
+        self.assertEqual(approved.status_code, 200)
+        self.assertIsNotNone(examiner.examiner_profile.approved_at)
 
         login = self.client.post(
             "/api/auth/login",
             json={
                 "email": "invited@invite-test.invalid",
-                "password": "NewExaminerPassword123!",
+                "password": EXAMINER_TEST_PASSWORD,
             },
         )
         self.assertEqual(login.status_code, 200)
+        self.assertEqual(self.client.get(
+            "/api/examiner/dashboard", headers={"Authorization": "Bearer " + login.json["token"]},
+        ).status_code, 200)
 
         replay = self.client.post(
             "/api/auth/accept-examiner-invite",
             json={
                 "token": token,
-                "password": "AnotherPassword123!",
+                "password": REPLAY_TEST_PASSWORD,
             },
         )
         self.assertIn(replay.status_code, (400, 401, 410))
+
+    def test_manual_creation_requires_local_opt_in(self):
+        with patch.object(Config, "ALLOW_MANUAL_EXAMINERS", False):
+            response = self.client.post(
+                "/api/admin/examiners", headers=self.headers,
+                json={"email": "manual@invite-test.invalid", "full_name": "Manual Examiner", "password": MANUAL_TEST_PASSWORD},
+            )
+        self.assertEqual(response.status_code, 400)
 
     def test_03_missing_smtp_must_not_create_account(self):
         original = Config.SMTP_HOST
@@ -261,7 +299,7 @@ class ExaminerInvitationTests(unittest.TestCase):
             role="examiner",
             status="inactive",
         )
-        examiner.set_password("TemporaryTestPassword123!")
+        examiner.set_password(TEMPORARY_TEST_PASSWORD)
         db.session.add(examiner)
         db.session.commit()
         return examiner
@@ -293,7 +331,7 @@ class ExaminerInvitationTests(unittest.TestCase):
             "/api/auth/accept-examiner-invite",
             json={
                 "token": "invalid.token.signature",
-                "password": "ValidPassword123!",
+                "password": VALID_TEST_PASSWORD,
             },
         )
         self.assertEqual(response.status_code, 400)
@@ -314,7 +352,7 @@ class ExaminerInvitationTests(unittest.TestCase):
             "/api/auth/accept-examiner-invite",
             json={
                 "token": token,
-                "password": "ValidPassword123!",
+                "password": VALID_TEST_PASSWORD,
             },
         )
 
@@ -332,7 +370,7 @@ class ExaminerInvitationTests(unittest.TestCase):
             "/api/auth/login",
             json={
                 "email": examiner.email,
-                "password": "TemporaryTestPassword123!",
+                "password": TEMPORARY_TEST_PASSWORD,
             },
         )
 
@@ -362,7 +400,7 @@ class ExaminerInvitationTests(unittest.TestCase):
             "/api/auth/accept-examiner-invite",
             json={
                 "token": token,
-                "password": "StrongTestPassword123!",
+                "password": STRONG_TEST_PASSWORD,
             },
         )
 
@@ -372,7 +410,7 @@ class ExaminerInvitationTests(unittest.TestCase):
             "/api/auth/accept-examiner-invite",
             json={
                 "token": token,
-                "password": "AnotherStrongPassword123!",
+                "password": ALTERNATIVE_TEST_PASSWORD,
             },
         )
 

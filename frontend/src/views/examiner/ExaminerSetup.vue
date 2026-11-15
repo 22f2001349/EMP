@@ -3,7 +3,7 @@
     <h2>Set up your examiner account</h2>
 
     <p class="text-muted">
-      Create your password using the invitation from your administrator.
+      Create your password using the invitation from your administrator. You can sign in after your administrator approves the account.
     </p>
 
     <div v-if="error" class="alert alert-danger" role="alert">
@@ -46,7 +46,7 @@
       </div>
 
       <button type="submit" class="btn btn-primary" :disabled="busy">
-        {{ busy ? "Activating..." : "Activate examiner account" }}
+        {{ busy ? "Saving..." : "Set password" }}
       </button>
     </form>
 
@@ -123,7 +123,7 @@ export default {
         );
 
         this.completed = true;
-        this.success = result.message || "Account activated.";
+        this.success = result.message || "Password saved. Awaiting administrator approval.";
         this.token = "";
         this.password = "";
         this.confirmation = "";
