@@ -26,6 +26,7 @@ from app.services.export_service import ALLOWED_EXPORT_TYPES, create_export_job,
 from app.services.rules import EXAM_STATUSES, EXAM_TYPES, parse_datetime, required_fields
 from config import Config
 from app.services.slot_time import slot_end_utc
+from app.services.slot_management import cancel_slot, edit_slot, slot_management_error
 
 admin_bp = Blueprint("admin", __name__)
 
@@ -46,7 +47,7 @@ def parse_time(value):
 @admin_bp.get("/dashboard")
 @roles_required("admin")
 def dashboard():
-    cached = cache_get("emp:admin:dashboard")
+    cached = cache_get("emp:admin:dashboard:v2")
     if cached is not None:
         cached["from_cache"] = True
         return jsonify(cached)
@@ -63,13 +64,13 @@ def dashboard():
             "students": User.query.filter_by(role="student").count(),
             "examiners": User.query.filter_by(role="examiner").count(),
             "slots": ExamSlot.query.count(),
-            "bookings": Booking.query.filter(Booking.status != "cancelled").count(),
+            "bookings": Booking.query.count(),
         },
         "exam_type_counts": exam_type_counts,
         "exam_status_counts": status_counts,
         "from_cache": False,
     }
-    cache_set("emp:admin:dashboard", payload)
+    cache_set("emp:admin:dashboard:v2", payload)
     return jsonify(payload)
 
 
@@ -441,6 +442,9 @@ def create_examiner():
             'examiner': examiner.to_dict(),
         }), 201
 
+    if not Config.ALLOW_MANUAL_EXAMINERS:
+        return jsonify({"error": "Create examiner accounts through an email invitation."}), 400
+
     missing = required_fields(payload, ["email", "password", "full_name"])
     if missing:
         return jsonify({"error": f"Missing fields: {', '.join(missing)}"}), 400
@@ -501,6 +505,10 @@ def update_examiner(user_id):
         return jsonify({"error": "Department must be a string."}), 400
     if "status" in payload and status not in ("active", "inactive"):
         return jsonify({"error": "Status must be active or inactive."}), 400
+    if user.status == "invited" and ("status" in payload or "password" in payload):
+        return jsonify({"error": "The examiner must complete the emailed password setup first."}), 400
+    if user.status == "pending_approval" and "status" in payload and status != "active":
+        return jsonify({"error": "Approve this examiner before changing their account status."}), 400
     if "password" in payload and (
         not isinstance(password, str) or len(password) < 6
     ):
@@ -513,12 +521,16 @@ def update_examiner(user_id):
         user.phone = phone.strip()
     if "department" in payload:
         user.department = department.strip()
+    approved = user.status == "pending_approval" and status == "active"
     if "status" in payload:
         user.status = status
+    if approved:
+        user.examiner_profile.approved_at = datetime.utcnow()
     if "password" in payload:
         user.set_password(password)
     db.session.commit()
-    return jsonify({"message": "Examiner updated.", "examiner": user.to_dict()})
+    message = "Examiner approved." if approved else "Examiner updated."
+    return jsonify({"message": message, "examiner": user.to_dict()})
 
 
 @admin_bp.get("/students")
@@ -602,7 +614,30 @@ def list_slots():
         ExamSlot.query.all(),
         key=lambda slot: (slot_start_utc(slot), slot.id),
     )
-    return jsonify({"slots": [s.to_dict() for s in slots]})
+    return jsonify({"slots": [
+        {**slot.to_dict(), "can_manage": slot_management_error(slot, "changed") is None}
+        for slot in slots
+    ]})
+
+
+@admin_bp.put("/slots/<int:slot_id>")
+@roles_required("admin")
+def update_slot(slot_id):
+    slot = ExamSlot.query.get_or_404(slot_id)
+    error = edit_slot(slot, request.get_json(silent=True) or {})
+    if error:
+        return jsonify({"error": error}), 400
+    return jsonify({"message": "Slot updated.", "slot": slot.to_dict()})
+
+
+@admin_bp.delete("/slots/<int:slot_id>")
+@roles_required("admin")
+def remove_slot(slot_id):
+    slot = ExamSlot.query.get_or_404(slot_id)
+    error = cancel_slot(slot)
+    if error:
+        return jsonify({"error": error}), 400
+    return jsonify({"message": "Slot cancelled."})
 
 
 @admin_bp.get("/bookings")

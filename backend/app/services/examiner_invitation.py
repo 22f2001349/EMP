@@ -7,6 +7,7 @@ import re
 import secrets
 import smtplib
 import ssl
+from datetime import datetime
 from email.mime.text import MIMEText
 from urllib.parse import urlencode, urlsplit
 
@@ -116,7 +117,7 @@ def create_invited_examiner(payload):
         role="examiner",
         phone=phone,
         department=department,
-        status="inactive",
+        status="invited",
     )
 
     # Unknown random password: not sent, returned or logged.
@@ -125,6 +126,7 @@ def create_invited_examiner(payload):
     try:
         db.session.add(examiner)
         db.session.flush()
+        examiner.examiner_profile.invited_at = datetime.utcnow()
 
         token = _serializer().dumps({
             "version": 1,
@@ -142,6 +144,7 @@ def create_invited_examiner(payload):
             "Set your password using this link:\n"
             f"{link}\n\n"
             "This invitation expires after 24 hours and can be used once.\n"
+            "An administrator will approve dashboard access after you set your password.\n"
             "If you did not expect this invitation, contact the administrator.\n"
         )
 
@@ -185,7 +188,7 @@ def create_invited_examiner(payload):
 
 
 def accept_examiner_invitation(token, password):
-    """Validate a signed invitation and activate the examiner."""
+    """Set the password for a signed invitation and request approval."""
 
     if (
         not isinstance(token, str)
@@ -218,7 +221,7 @@ def accept_examiner_invitation(token, password):
     if (
         examiner is None
         or examiner.role != "examiner"
-        or examiner.status != "inactive"
+        or examiner.status not in ("invited", "inactive")
         or examiner.email != data.get("email")
         or not isinstance(
             data.get("password_fingerprint"), str
@@ -231,7 +234,7 @@ def accept_examiner_invitation(token, password):
         return None, "Invitation is no longer valid.", 410
 
     examiner.set_password(password)
-    examiner.status = "active"
+    examiner.status = "pending_approval"
     db.session.commit()
 
     return examiner, None, 200

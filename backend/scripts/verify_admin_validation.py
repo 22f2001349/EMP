@@ -1,5 +1,6 @@
 """Isolated validation tests for admin examiner/student management routes."""
 import os
+import secrets
 import sys
 import tempfile
 from pathlib import Path
@@ -11,9 +12,14 @@ sys.path.insert(0, str(BACKEND_DIR))
 temp_dir = tempfile.TemporaryDirectory(prefix="emp-validation-")
 database_path = Path(temp_dir.name) / "validation.db"
 
+INITIAL_TEST_PASSWORD = secrets.token_urlsafe(24)
+VALID_TEST_PASSWORD = secrets.token_urlsafe(24)
+UPDATED_TEST_PASSWORD = secrets.token_urlsafe(24)
 os.environ["DATABASE_URL"] = f"sqlite:///{database_path}"
 os.environ["SEED_DEMO"] = "0"
-os.environ["SECRET_KEY"] = "isolated-validation-test-secret"
+os.environ["ALLOW_MANUAL_EXAMINERS"] = "1"
+os.environ["SECRET_KEY"] = secrets.token_urlsafe(48)
+os.environ["ADMIN_PASSWORD"] = secrets.token_urlsafe(24)
 
 from app import create_app
 from app.models import db, User
@@ -37,7 +43,7 @@ def create_user(email, name, role):
         role=role,
         status="active",
     )
-    user.set_password("Initial@123")
+    user.set_password(INITIAL_TEST_PASSWORD)
     db.session.add(user)
     db.session.commit()
     return user.id
@@ -53,7 +59,7 @@ try:
 
         login = client.post(
             "/api/auth/login",
-            json={"email": "admin@test.local", "password": "Initial@123"},
+            json={"email": "admin@test.local", "password": INITIAL_TEST_PASSWORD},
         )
         token = (login.get_json() or {}).get("token")
         headers = {"Authorization": f"Bearer {token}"}
@@ -65,7 +71,7 @@ try:
             json={
                 "email": "blank-name@test.local",
                 "full_name": "   ",
-                "password": "Valid@123",
+                "password": VALID_TEST_PASSWORD,
             },
             headers=headers,
         )
@@ -76,7 +82,7 @@ try:
             json={
                 "email": 123,
                 "full_name": "Valid Name",
-                "password": "Valid@123",
+                "password": VALID_TEST_PASSWORD,
             },
             headers=headers,
         )
@@ -87,7 +93,7 @@ try:
             json={
                 "email": "bad-name@test.local",
                 "full_name": 123,
-                "password": "Valid@123",
+                "password": VALID_TEST_PASSWORD,
             },
             headers=headers,
         )
@@ -109,7 +115,7 @@ try:
             json={
                 "email": "valid-examiner@test.local",
                 "full_name": "  Valid Examiner  ",
-                "password": "Valid@123",
+                "password": VALID_TEST_PASSWORD,
                 "phone": "1234567890",
                 "department": "Computer Science",
             },
@@ -159,7 +165,7 @@ try:
                 "status": "inactive",
                 "phone": "9876543210",
                 "department": "Physics",
-                "password": "Updated@123",
+                "password": UPDATED_TEST_PASSWORD,
             },
             headers=headers,
         )
@@ -175,8 +181,8 @@ try:
         )
         check(
             "examiner password remains hashed",
-            examiner.password_hash != "Updated@123"
-            and examiner.check_password("Updated@123"),
+            examiner.password_hash != UPDATED_TEST_PASSWORD
+            and examiner.check_password(UPDATED_TEST_PASSWORD),
         )
 
         # Student update: invalid status must not partially update name.
@@ -222,7 +228,7 @@ try:
         # Role protection: a student token cannot access examiner management.
         student_login = client.post(
             "/api/auth/login",
-            json={"email": "student@test.local", "password": "Initial@123"},
+            json={"email": "student@test.local", "password": INITIAL_TEST_PASSWORD},
         )
         student_token = (student_login.get_json() or {}).get("token")
         student_headers = {"Authorization": f"Bearer {student_token}"}
@@ -231,7 +237,7 @@ try:
             json={
                 "email": "unauthorized@test.local",
                 "full_name": "Unauthorized",
-                "password": "Valid@123",
+                "password": VALID_TEST_PASSWORD,
             },
             headers=student_headers,
         )

@@ -24,7 +24,7 @@ def accept_examiner_invite():
         return jsonify({"error": error}), status
 
     return jsonify({
-        "message": "Examiner account activated.",
+        "message": "Password set. An administrator must approve dashboard access before you can sign in.",
         "examiner": examiner.to_dict(),
     }), 200
 
@@ -88,6 +88,8 @@ def login():
     user = User.query.filter_by(email=email).first()
     if not user or not user.check_password(payload["password"]):
         return jsonify({"error": "Invalid email or password."}), 401
+    if user.status == "pending_approval":
+        return jsonify({"error": "This examiner account is awaiting administrator approval."}), 403
     if user.status != "active":
         return jsonify({"error": "This account is inactive. Contact admin."}), 403
 

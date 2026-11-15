@@ -4,25 +4,13 @@
     <AlertBox :text="message" :type="ok ? 'success' : 'danger'" />
     <h5>Add examiner</h5>
     <form class="row g-2 mb-4" @submit.prevent="addExaminer">
-      <div class="col-12">
-        <label class="form-check-label">
-          <input
-            v-model="form.invite_by_email"
-            type="checkbox"
-            class="form-check-input me-2"
-          />
-          Send secure email invitation
-        </label>
-        <div class="form-text">
-          The examiner receives a password-setup link.
-          SMTP and EXAMINER_SETUP_URL must be configured.
-        </div>
+      <div class="col-12 form-text">
+        The examiner sets a password using the emailed link. Approve their account once setup is complete.
       </div>
-      <div class="col-md-3"><input v-model="form.full_name" class="form-control" placeholder="Name" required /></div>
-      <div class="col-md-3"><input v-model="form.email" type="email" class="form-control" placeholder="Email" required /></div>
-      <div class="col-md-2"><input v-model="form.department" class="form-control" placeholder="Department" /></div>
-      <div class="col-md-2"><input v-if="!form.invite_by_email" v-model="form.password" type="password" class="form-control" placeholder="Password" required minlength="6" /></div>
-      <div class="col-md-2"><button class="btn btn-primary w-100" :disabled="busy">Create</button></div>
+      <div class="col-md-3"><input v-model="form.full_name" class="form-control" aria-label="Examiner name" placeholder="Name" required /></div>
+      <div class="col-md-3"><input v-model="form.email" type="email" class="form-control" aria-label="Examiner email" placeholder="Email" required /></div>
+      <div class="col-md-3"><input v-model="form.department" class="form-control" aria-label="Department" placeholder="Department" /></div>
+      <div class="col-md-3"><button class="btn btn-primary w-100" :disabled="busy">Send invitation</button></div>
     </form>
     <div class="row">
       <div class="col-12 mb-4">
@@ -50,7 +38,7 @@
                 <td>{{ e.email }}</td>
                 <td>{{ e.department || '—' }}</td>
                 <td>{{ e.phone || '—' }}</td>
-                <td>{{ e.status }}</td>
+                <td>{{ e.status === "pending_approval" ? "Awaiting approval" : e.status }}</td>
                 <td>
                   <div class="d-flex gap-2">
                     <button
@@ -64,10 +52,10 @@
                       type="button"
                       class="btn btn-sm"
                       :class="e.status === 'active' ? 'btn-outline-danger' : 'btn-outline-success'"
-                      :disabled="busy"
+                      :disabled="busy || e.status === 'invited'"
                       @click="toggleExaminerStatus(e)"
                     >
-                      {{ e.status === 'active' ? 'Deactivate' : 'Activate' }}
+                      {{ e.status === 'pending_approval' ? 'Approve' : e.status === 'active' ? 'Deactivate' : 'Activate' }}
                     </button>
                   </div>
                 </td>
@@ -249,7 +237,7 @@ export default {
       },
       message: "",
       ok: false,
-      form: { full_name: "", email: "", department: "", password: "", invite_by_email: true },
+      form: { full_name: "", email: "", department: "" },
     };
   },
   async created() {
@@ -319,13 +307,13 @@ export default {
     },
 
     async toggleExaminerStatus(examiner) {
-      if (this.busy) return;
+      if (this.busy || examiner.status === "invited") return;
 
       const nextStatus = examiner.status === "active"
         ? "inactive" : "active";
 
-      const action = nextStatus === "inactive"
-        ? "Deactivate" : "Activate";
+      const action = examiner.status === "pending_approval"
+        ? "Approve" : nextStatus === "inactive" ? "Deactivate" : "Activate";
 
       const confirmed = window.confirm(
         action + " examiner " + examiner.full_name +
@@ -473,19 +461,14 @@ export default {
       if (this.busy) return;
       this.busy = true;
       try {
-        const payload = { ...this.form };
-        if (payload.invite_by_email) {
-          delete payload.password;
-        } else {
-          delete payload.invite_by_email;
-        }
+        const payload = { ...this.form, invite_by_email: true };
         const data = await api("/api/admin/examiners", {
           method: "POST",
           body: JSON.stringify(payload),
         });
         this.ok = true;
         this.message = data.message;
-        this.form = { full_name: "", email: "", department: "", password: "", invite_by_email: true };
+        this.form = { full_name: "", email: "", department: "" };
         await this.load();
       } catch (error) {
         this.ok = false;

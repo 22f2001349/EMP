@@ -25,18 +25,19 @@ def sqlite_uri():
 
 
 class Config:
-    SECRET_KEY = os.environ.get("SECRET_KEY", "dev-secret-change-before-viva-demo")
+    SECRET_KEY = os.environ.get("SECRET_KEY")
     SQLALCHEMY_DATABASE_URI = sqlite_uri()
     SQLALCHEMY_TRACK_MODIFICATIONS = False
     TOKEN_MAX_AGE_SECONDS = int(os.environ.get("TOKEN_MAX_AGE_SECONDS", "86400"))
     ADMIN_EMAIL = os.environ.get("ADMIN_EMAIL", "admin@emp.local")
-    ADMIN_PASSWORD = os.environ.get("ADMIN_PASSWORD", "Admin@123")
+    ADMIN_PASSWORD = os.environ.get("ADMIN_PASSWORD")
     REDIS_URL = os.environ.get("REDIS_URL", "redis://127.0.0.1:6379/0")
     SEED_DEMO = os.environ.get("SEED_DEMO", "0") == "1"
+    ALLOW_MANUAL_EXAMINERS = os.environ.get("ALLOW_MANUAL_EXAMINERS", "0") == "1"
     CACHE_TTL_SECONDS = int(os.environ.get("CACHE_TTL_SECONDS", "120"))
-    EXPORT_DIR = INSTANCE_DIR / "exports"
-    REPORT_DIR = INSTANCE_DIR / "reports"
-    LOG_DIR = INSTANCE_DIR / "logs"
+    EXPORT_DIR = Path(os.environ.get("EXPORT_DIR") or INSTANCE_DIR / "exports").resolve()
+    REPORT_DIR = Path(os.environ.get("REPORT_DIR") or INSTANCE_DIR / "reports").resolve()
+    LOG_DIR = Path(os.environ.get("LOG_DIR") or INSTANCE_DIR / "logs").resolve()
     REMINDER_WEBHOOK_URL = os.environ.get("REMINDER_WEBHOOK_URL", "")
     SMTP_HOST = os.environ.get("SMTP_HOST", "")
     SMTP_PORT = int(os.environ.get("SMTP_PORT", "587"))

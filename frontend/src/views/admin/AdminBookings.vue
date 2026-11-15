@@ -4,7 +4,7 @@
     <AlertBox :text="message" :type="ok ? 'success' : 'danger'" />
     <h5>Slots</h5>
     <table class="table table-sm">
-      <thead><tr><th>ID</th><th>Exam</th><th>Examiner</th><th>Date</th><th>Seats</th></tr></thead>
+      <thead><tr><th>ID</th><th>Exam</th><th>Examiner</th><th>Date</th><th>Seats</th><th>Status</th><th>Actions</th></tr></thead>
       <tbody>
         <tr v-for="s in slots" :key="s.id">
           <td>{{ s.id }}</td>
@@ -12,9 +12,41 @@
           <td>{{ s.examiner ? s.examiner.full_name : "" }}</td>
           <td>{{ s.display_date }} {{ s.display_start_time }} IST</td>
           <td>{{ s.available_seats }}/{{ s.max_capacity }}</td>
+          <td>{{ s.status }}</td>
+          <td>
+            <button v-if="s.can_manage" class="btn btn-sm btn-outline-secondary me-2" type="button"
+              :disabled="busy" @click="startSlotEdit(s)">Edit</button>
+            <button v-if="s.can_manage && s.available_seats === s.max_capacity"
+              class="btn btn-sm btn-outline-danger" type="button"
+              :disabled="busy" @click="cancelSlot(s)">Cancel slot</button>
+          </td>
         </tr>
       </tbody>
     </table>
+    <form v-if="editingSlot" class="card card-body mb-4" @submit.prevent="saveSlot">
+      <h6>Edit slot #{{ editingSlot.id }} ({{ editingSlot.timezone_name }})</h6>
+      <fieldset :disabled="busy" class="row g-2">
+        <label class="col-md-3">Date
+          <input v-model="slotForm.slot_date" class="form-control" type="date" required />
+        </label>
+        <label class="col-md-3">Start time
+          <input v-model="slotForm.start_time" class="form-control" type="time" required />
+        </label>
+        <label class="col-md-3">End time
+          <input v-model="slotForm.end_time" class="form-control" type="time" required />
+        </label>
+        <label class="col-md-3">Capacity
+          <input v-model.number="slotForm.max_capacity" class="form-control" type="number" min="1" required />
+        </label>
+        <label class="col-12">Meeting link
+          <input v-model="slotForm.meeting_link" class="form-control" />
+        </label>
+        <div class="col-12">
+          <button class="btn btn-primary me-2" type="submit">Save slot</button>
+          <button class="btn btn-outline-secondary" type="button" @click="editingSlot = null">Discard</button>
+        </div>
+      </fieldset>
+    </form>
     <h5>Bookings</h5>
     <table class="table table-sm">
       <thead><tr><th>ID</th><th>Student</th><th>Slot</th><th>Status</th><th>Reschedule</th><th>Reassign examiner</th></tr></thead>
@@ -92,6 +124,8 @@ export default {
       bookings: [],
       targets: {},
       reassignTargets: {},
+      editingSlot: null,
+      slotForm: {},
       busy: false,
       message: "",
       ok: false,
@@ -104,6 +138,47 @@ export default {
     async load() {
       this.slots = (await api("/api/admin/slots")).slots;
       this.bookings = (await api("/api/admin/bookings")).bookings;
+    },
+
+    startSlotEdit(slot) {
+      this.editingSlot = slot;
+      this.slotForm = {
+        slot_date: slot.slot_date,
+        start_time: slot.start_time,
+        end_time: slot.end_time,
+        max_capacity: slot.max_capacity,
+        meeting_link: slot.meeting_link || "",
+      };
+    },
+
+    async saveSlot() {
+      if (!this.editingSlot || this.busy) return;
+      await this.changeSlot(this.editingSlot.id, {
+        method: "PUT",
+        body: JSON.stringify(this.slotForm),
+      });
+    },
+
+    async cancelSlot(slot) {
+      if (this.busy || !window.confirm(`Cancel slot #${slot.id}? Its record will remain in the slot list.`)) return;
+      await this.changeSlot(slot.id, { method: "DELETE" });
+    },
+
+    async changeSlot(id, request) {
+      this.busy = true;
+      this.message = "";
+      try {
+        const data = await api(`/api/admin/slots/${id}`, request);
+        if (this.editingSlot?.id === id) this.editingSlot = null;
+        this.ok = true;
+        this.message = data.message;
+        await this.load();
+      } catch (error) {
+        this.ok = false;
+        this.message = error.message;
+      } finally {
+        this.busy = false;
+      }
     },
 
     eligibleReassignmentSlots(booking) {

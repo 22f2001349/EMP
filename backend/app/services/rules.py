@@ -55,7 +55,7 @@ def can_update_slots(exam, current=None):
     current = current or now()
     if exam.booking_start and current >= exam.booking_start:
         return False
-    if exam.status in ("closed", "completed"):
+    if exam.status in ("booking_open", "closed", "completed"):
         return False
     return True
 

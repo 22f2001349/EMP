@@ -3,6 +3,7 @@
 Uses a temporary SQLite database. Does not use the project database or Redis.
 """
 import os
+import secrets
 import sys
 import tempfile
 from datetime import date, time, datetime, timedelta
@@ -14,9 +15,13 @@ sys.path.insert(0, str(BACKEND_DIR))
 temp_dir = tempfile.TemporaryDirectory(prefix="emp-admin-m3-")
 database_path = Path(temp_dir.name) / "admin_m3.db"
 
+INITIAL_TEST_PASSWORD = secrets.token_urlsafe(24)
+VALID_TEST_PASSWORD = secrets.token_urlsafe(24)
 os.environ["DATABASE_URL"] = f"sqlite:///{database_path}"
 os.environ["SEED_DEMO"] = "0"
-os.environ["SECRET_KEY"] = "isolated-admin-m3-test-secret-key-2026"
+os.environ["ALLOW_MANUAL_EXAMINERS"] = "1"
+os.environ["SECRET_KEY"] = secrets.token_urlsafe(48)
+os.environ["ADMIN_PASSWORD"] = secrets.token_urlsafe(24)
 
 from app import create_app
 from app.models import (
@@ -63,7 +68,7 @@ def create_user(email, name, role):
         status="active",
         department="Engineering" if role == "examiner" else "",
     )
-    user.set_password("Initial@123")
+    user.set_password(INITIAL_TEST_PASSWORD)
     db.session.add(user)
     db.session.commit()
     return user.id
@@ -72,7 +77,7 @@ def create_user(email, name, role):
 def login(email):
     response = client.post(
         "/api/auth/login",
-        json={"email": email, "password": "Initial@123"},
+        json={"email": email, "password": INITIAL_TEST_PASSWORD},
     )
     token = (response.get_json() or {}).get("token")
     return response, {"Authorization": f"Bearer {token}"} if token else {}
@@ -305,7 +310,7 @@ try:
             json={
                 "email": "new-examiner@m3.test",
                 "full_name": "New M3 Examiner",
-                "password": "Valid@123",
+                "password": VALID_TEST_PASSWORD,
                 "department": "Mechanical",
             },
             headers=admin_headers,
@@ -398,6 +403,45 @@ try:
             and any(b.get("id") == booking_id for b in
                     (bookings_response.get_json() or {}).get("bookings", [])),
         )
+
+        future = datetime.utcnow() + timedelta(days=2)
+        managed_exam = Examination(
+            course_id=course_id, name="Admin-managed slots", exam_type="viva",
+            status="slot_creation", booking_start=future + timedelta(days=1),
+        )
+        managed_slot = ExamSlot(
+            examination=managed_exam, examiner_id=examiner_id,
+            slot_date=future.date(), start_time=time(10), end_time=time(10, 30),
+            max_capacity=1, available_seats=1, status="available",
+        )
+        db.session.add(managed_slot)
+        db.session.commit()
+        managed_path = f"/api/admin/slots/{managed_slot.id}"
+        check("student cannot manage an admin slot", client.put(
+            managed_path, headers=student_headers, json={"max_capacity": 3},
+        ).status_code == 403)
+        edited = client.put(managed_path, headers=admin_headers, json={"max_capacity": 3})
+        check("administrator edits slot capacity", edited.status_code == 200
+              and edited.json["slot"]["available_seats"] == 3)
+        booked = Booking(student_id=student_id, slot_id=managed_slot.id, status="booked")
+        managed_slot.available_seats = 2
+        db.session.add(booked)
+        db.session.commit()
+        check("administrator cannot cancel an occupied slot", client.delete(
+            managed_path, headers=admin_headers,
+        ).status_code == 400)
+        booked.status = "cancelled"
+        managed_slot.available_seats = 3
+        db.session.commit()
+        check("administrator cancellation retains the slot and booking", client.delete(
+            managed_path, headers=admin_headers,
+        ).status_code == 200 and managed_slot.status == "cancelled"
+              and db.session.get(Booking, booked.id) is not None)
+        managed_exam.results_published = True
+        db.session.commit()
+        check("published examination blocks admin slot changes", client.put(
+            managed_path, headers=admin_headers, json={"max_capacity": 4},
+        ).status_code == 400)
 
         # Search coverage for all four supported entity types.
         search_all = client.get(
@@ -965,6 +1009,16 @@ try:
         )
         check("delete unused course", unused_delete.status_code == 200)
 
+        historical = Booking(student_id=student_id, slot_id=slot_id, status="cancelled")
+        db.session.add(historical)
+        db.session.commit()
+        historical_records = client.get("/api/admin/bookings", headers=admin_headers).json["bookings"]
+        check(
+            "admin can view cancelled booking history",
+            any(record["id"] == historical.id and record["status"] == "cancelled"
+                for record in historical_records),
+        )
+
         # Recheck dashboard counts after the test fixtures were created.
         final_dashboard = client.get("/api/admin/dashboard", headers=admin_headers)
         final_totals = (final_dashboard.get_json() or {}).get("totals", {})
@@ -976,7 +1030,7 @@ try:
             and final_totals.get("students", 0) >= 1
             and final_totals.get("examiners", 0) >= 2
             and final_totals.get("slots", 0) >= 2
-            and final_totals.get("bookings", 0) >= 1,
+            and final_totals.get("bookings") == len(historical_records),
             str(final_totals),
         )
 
