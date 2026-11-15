@@ -16,9 +16,6 @@
         <button class="btn btn-primary w-100" :disabled="loading">{{ loading ? "Please wait..." : "Login" }}</button>
       </form>
       <p class="mt-3">New student? <router-link to="/register">Register</router-link></p>
-      <div class="small text-muted mt-3">
-        Demo: admin@emp.local / Admin@123 · examiner1@emp.local / Examiner@123 · student1@emp.local / Student@123
-      </div>
     </div>
   </div>
 </template>

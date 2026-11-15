@@ -17,6 +17,7 @@ database_path = Path(temp_dir.name) / "jwt_test.db"
 
 os.environ["DATABASE_URL"] = f"sqlite:///{database_path}"
 os.environ["SEED_DEMO"] = "0"
+os.environ["ALLOW_MANUAL_EXAMINERS"] = "1"
 os.environ["SECRET_KEY"] = "isolated-jwt-test-secret-key-2026-EMP"
 os.environ["ADMIN_EMAIL"] = "admin@jwt-test.local"
 os.environ["ADMIN_PASSWORD"] = "JwtTestAdmin@123"
