@@ -1,7 +1,8 @@
 from sqlalchemy import case, select, update
 
 from app.models import Booking, ExamSlot, db
-from app.services.rules import can_book, can_cancel_booking
+from app.services.rules import can_book, can_cancel_booking, now
+from app.services.slot_time import slot_start_utc
 
 
 def active_booking_for_exam(student_id, examination_id):
@@ -34,10 +35,13 @@ def book_slot(student, slot):
         return None, (
             "Bookings cannot be created after examination results are published."
         )
-    if not can_book(exam):
+    current = now()
+    if not can_book(exam, current):
         return None, "Slot booking is not open for this examination."
     if slot.status in ("cancelled", "completed"):
         return None, "This slot is not available."
+    if slot_start_utc(slot) <= current:
+        return None, "This examination slot has already started."
     if slot.available_seats <= 0 or slot.status == "full":
         return None, "This slot is full."
     existing = active_booking_for_exam(student.id, exam.id)
@@ -102,7 +106,7 @@ def cancel_booking(student, booking):
     return booking, None
 
 
-def move_booking_to_slot(booking, new_slot):
+def move_booking_to_slot(booking, new_slot, *, require_different_examiner=False):
     if booking.status != "booked":
         return None, "Only an active booking can be moved."
     if booking.slot.examination.results_published:
@@ -119,6 +123,11 @@ def move_booking_to_slot(booking, new_slot):
         return None, "Booking is already on this slot."
 
     old_slot = booking.slot
+    if require_different_examiner and new_slot.examiner_id == old_slot.examiner_id:
+        return None, "Choose a slot with a different examiner."
+    if slot_start_utc(new_slot) <= now():
+        return None, "The target examination slot has already started."
+
     old_slot.available_seats += 1
     if old_slot.available_seats > old_slot.max_capacity:
         old_slot.available_seats = old_slot.max_capacity

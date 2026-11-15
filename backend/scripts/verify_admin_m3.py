@@ -234,6 +234,46 @@ try:
             and (exam_update.get_json() or {}).get("examination", {}).get("max_marks") == 80,
         )
 
+        exam_path = f"/api/admin/examinations/{exam_id}"
+        exam_payload = {
+            "course_id": course_id, "name": "Invalid timeline fixture", "exam_type": "viva",
+            "duration_minutes": 25, "max_marks": 100,
+        }
+        exam_count = db.session.query(Examination).count()
+        invalid_create_cases = (
+            {"slot_creation_start": "not-a-date"},
+            {"booking_start": "2031-01-05T10:00:00Z", "booking_end": "2031-01-04T10:00:00Z"},
+            {"slot_creation_start": "2031-01-05", "slot_creation_end": "2031-01-04"},
+            {"max_marks": 40.5},
+        )
+        for fields in invalid_create_cases:
+            response = client.post(
+                "/api/admin/examinations", json={**exam_payload, **fields}, headers=admin_headers,
+            )
+            check(f"create examination rejects {tuple(fields)}",
+                  response.status_code == 400 and Examination.query.count() == exam_count)
+
+        configured = client.put(exam_path, headers=admin_headers, json={
+            "booking_start": "2031-01-05T10:00:00+05:30",
+            "booking_end": "2031-01-05T05:00:00Z",
+        })
+        check("examination window compares normalized UTC instants",
+              configured.status_code == 200
+              and configured.json["examination"]["booking_start"] == "2031-01-05T04:30:00")
+        saved = db.session.get(Examination, exam_id).to_dict()
+        for fields in ({"duration_minutes": "ten"}, {"max_marks": True},
+                       {"booking_end": "2031-01-05T04:00:00Z"}, {"booking_start": "invalid"}):
+            response = client.put(exam_path, headers=admin_headers,
+                                  json={"name": "Must stay unchanged", **fields})
+            db.session.expire_all()
+            check(f"invalid edit preserves exam for {tuple(fields)}",
+                  response.status_code == 400 and db.session.get(Examination, exam_id).to_dict() == saved)
+        cleared = client.put(exam_path, headers=admin_headers,
+                             json={"booking_start": None, "booking_end": ""})
+        check("admin may explicitly clear optional examination deadlines",
+              cleared.status_code == 200 and cleared.json["examination"]["booking_start"] is None
+              and cleared.json["examination"]["booking_end"] is None)
+
         invalid_status = client.post(
             f"/api/admin/examinations/{exam_id}/status",
             json={"status": "unknown"},
@@ -499,26 +539,46 @@ try:
         missing_search = client.get("/api/admin/search", headers=admin_headers)
         check("search requires a query", missing_search.status_code == 400)
 
-        # Reschedule and examiner reassignment use the same target-slot operation.
-        invalid_target = client.post(
-            f"/api/admin/bookings/{booking_id}/reschedule",
-            json={"slot_id": 999999},
-            headers=admin_headers,
+        same_examiner_slot = ExamSlot(
+            examination_id=exam_id, examiner_id=examiner_id,
+            slot_date=(datetime.utcnow() + timedelta(days=2)).date(),
+            start_time=time(12), end_time=time(12, 30),
+            max_capacity=1, available_seats=1, status="available",
         )
-        check("reschedule rejects missing target slot", invalid_target.status_code == 404)
+        past_slot = ExamSlot(
+            examination_id=exam_id, examiner_id=examiner2_id,
+            slot_date=(datetime.utcnow() - timedelta(days=1)).date(),
+            start_time=time(12), end_time=time(12, 30),
+            max_capacity=1, available_seats=1, status="available",
+        )
+        db.session.add_all([same_examiner_slot, past_slot])
+        db.session.commit()
+        reschedule_path = f"/api/admin/bookings/{booking_id}/reschedule"
+        reassign_path = f"/api/admin/bookings/{booking_id}/reassign"
 
-        reschedule_response = client.post(
-            f"/api/admin/bookings/{booking_id}/reschedule",
-            json={"slot_id": target_slot_id},
-            headers=admin_headers,
-        )
-        check(
-            "reschedule booking to another examiner slot",
-            reschedule_response.status_code == 200
-            and (reschedule_response.get_json() or {}).get("booking", {}).get("slot_id")
-            == target_slot_id,
-            (reschedule_response.get_json() or {}).get("error", ""),
-        )
+        invalid_target = client.post(reschedule_path, json={"slot_id": 999999}, headers=admin_headers)
+        check("reschedule rejects missing target slot", invalid_target.status_code == 404)
+        late_booking = client.post("/api/student/bookings", headers=student_headers,
+                                   json={"slot_id": past_slot.id})
+        check("student cannot reserve an ended slot in an open examination",
+              late_booking.status_code == 400 and "already started" in late_booking.json.get("error", "")
+              and past_slot.available_seats == 1)
+        late_move = client.post(reschedule_path, headers=admin_headers, json={"slot_id": past_slot.id})
+        check("admin cannot move a booking into an ended slot",
+              late_move.status_code == 400 and "already started" in late_move.json.get("error", "")
+              and booking.slot_id == slot_id and past_slot.available_seats == 1)
+        same_examiner = client.post(reassign_path, json={"slot_id": same_examiner_slot.id}, headers=admin_headers)
+        check("reassignment rejects the same examiner and preserves seat counts",
+              same_examiner.status_code == 400 and "different examiner" in same_examiner.json.get("error", "")
+              and booking.slot_id == slot_id and slot.available_seats == 0
+              and same_examiner_slot.available_seats == 1)
+        rescheduled = client.post(reschedule_path, json={"slot_id": same_examiner_slot.id}, headers=admin_headers)
+        check("ordinary rescheduling allows the original examiner",
+              rescheduled.status_code == 200 and rescheduled.json["booking"]["slot_id"] == same_examiner_slot.id)
+        reassigned = client.post(reassign_path, json={"slot_id": target_slot_id}, headers=admin_headers)
+        check("reassignment moves to a different examiner",
+              reassigned.status_code == 200 and reassigned.json["booking"]["slot_id"] == target_slot_id
+              and reassigned.json["booking"]["slot"]["examiner_id"] == examiner2_id)
 
         # Rubric deletion must remain available before
         # publication. Use a disposable criterion so the
@@ -577,6 +637,7 @@ try:
         finished_day = (datetime.utcnow() - timedelta(days=1)).date()
         db.session.get(ExamSlot, slot_id).slot_date = finished_day
         db.session.get(ExamSlot, target_slot_id).slot_date = finished_day
+        same_examiner_slot.slot_date = finished_day
         db.session.commit()
 
         # A finished examination with no evaluations must still

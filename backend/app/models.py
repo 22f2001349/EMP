@@ -234,6 +234,7 @@ class ExamSlot(db.Model):
             "status": self.status,
             "meeting_link": self.meeting_link,
             "timezone_name": timezone_name,
+            "starts_at": iso(start_ist),
             "display_date": (
                 start_ist.date().isoformat()
                 if start_ist else None

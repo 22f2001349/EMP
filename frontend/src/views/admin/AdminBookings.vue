@@ -194,6 +194,7 @@ export default {
         slot.examination_id === booking.slot.examination_id &&
         slot.examiner_id !== booking.slot.examiner_id &&
         Number(slot.available_seats) > 0 &&
+        (!slot.starts_at || Date.parse(slot.starts_at) > Date.now()) &&
         !["cancelled", "completed", "full"].includes(slot.status)
       );
     },

@@ -141,40 +141,90 @@ def list_exams():
     return jsonify({"examinations": [e.to_dict() for e in exams]})
 
 
+EXAMINATION_NUMBER_FIELDS = ("duration_minutes", "max_marks")
+EXAMINATION_WINDOWS = (
+    ("slot_creation_start", "slot_creation_end", "Slot creation"),
+    ("booking_start", "booking_end", "Booking"),
+)
+
+
+def validate_exam_fields(payload, exam=None):
+    fields = {}
+    if "name" in payload:
+        name = payload["name"]
+        if not isinstance(name, str) or not name.strip():
+            return None, "Examination name must be a non-blank string."
+        fields["name"] = name.strip()
+    if "exam_type" in payload:
+        if payload["exam_type"] not in EXAM_TYPES:
+            return None, f"exam_type must be one of: {', '.join(EXAM_TYPES)}."
+        fields["exam_type"] = payload["exam_type"]
+    if "status" in payload:
+        status = payload["status"]
+        if status not in EXAM_STATUSES:
+            return None, "Invalid examination status."
+        fields["status"] = status
+    if "instructions" in payload:
+        fields["instructions"] = str(payload["instructions"] or "").strip()
+
+    for key in EXAMINATION_NUMBER_FIELDS:
+        if key not in payload:
+            continue
+        value = payload[key]
+        if isinstance(value, str):
+            digits = value.strip()
+            try:
+                value = int(digits) if digits.isascii() and digits.isdecimal() else None
+            except ValueError:
+                value = None
+        if type(value) is not int or not 1 <= value <= 2**63 - 1:
+            return None, f"{key} must be a positive integer in the supported range."
+        fields[key] = value
+
+    for start, end, label in EXAMINATION_WINDOWS:
+        if start not in payload and end not in payload:
+            continue
+        for key in (start, end):
+            if key not in payload:
+                continue
+            value = payload[key]
+            if value is None or (isinstance(value, str) and not value.strip()):
+                fields[key] = None
+                continue
+            try:
+                parsed = parse_datetime(value) if isinstance(value, str) else None
+            except OverflowError:
+                parsed = None
+            if parsed is None:
+                return None, f"{key} must be a valid ISO date or date-time."
+            fields[key] = parsed
+        window_start = fields.get(start, getattr(exam, start, None))
+        window_end = fields.get(end, getattr(exam, end, None))
+        if window_start is not None and window_end is not None and window_end < window_start:
+            return None, f"{label} window must end at or after its start."
+
+    return fields, None
+
+
 @admin_bp.post("/examinations")
 @roles_required("admin")
 def create_exam():
-    payload = request.get_json(silent=True) or {}
+    payload = request.get_json(silent=True)
+    if not isinstance(payload, dict):
+        return jsonify({"error": "Expected a JSON object."}), 400
     missing = required_fields(payload, ["course_id", "name", "exam_type", "duration_minutes", "max_marks"])
     if missing:
         return jsonify({"error": f"Missing fields: {', '.join(missing)}"}), 400
-    if payload["exam_type"] not in EXAM_TYPES:
-        return jsonify({"error": f"exam_type must be one of: {', '.join(EXAM_TYPES)}"}), 400
-    course = Course.query.get(payload["course_id"])
+    fields, error = validate_exam_fields(payload)
+    if error:
+        return jsonify({"error": error}), 400
+    course_id = payload["course_id"]
+    if type(course_id) is not int and not isinstance(course_id, str):
+        return jsonify({"error": "course_id must identify a course."}), 400
+    course = db.session.get(Course, course_id)
     if not course:
         return jsonify({"error": "Course not found."}), 404
-    try:
-        duration = int(payload["duration_minutes"])
-        max_marks = int(payload["max_marks"])
-    except (TypeError, ValueError):
-        return jsonify({"error": "duration_minutes and max_marks must be integers."}), 400
-    if duration < 1 or max_marks < 1:
-        return jsonify({"error": "duration_minutes and max_marks must be at least 1."}), 400
-    exam = Examination(
-        course_id=course.id,
-        name=payload["name"].strip(),
-        exam_type=payload["exam_type"],
-        duration_minutes=duration,
-        max_marks=max_marks,
-        slot_creation_start=parse_datetime(payload.get("slot_creation_start")),
-        slot_creation_end=parse_datetime(payload.get("slot_creation_end")),
-        booking_start=parse_datetime(payload.get("booking_start")),
-        booking_end=parse_datetime(payload.get("booking_end")),
-        instructions=str(payload.get("instructions") or "").strip(),
-        status=payload.get("status") or "draft",
-    )
-    if exam.status not in EXAM_STATUSES:
-        return jsonify({"error": "Invalid examination status."}), 400
+    exam = Examination(course_id=course.id, **fields)
     db.session.add(exam)
     db.session.commit()
     return jsonify({"message": "Examination created.", "examination": exam.to_dict()}), 201
@@ -188,32 +238,14 @@ def update_exam(exam_id):
         return jsonify({
             "error": "Published examination details cannot be modified."
         }), 400
-    payload = request.get_json(silent=True) or {}
-    if payload.get("name"):
-        exam.name = payload["name"].strip()
-    if payload.get("exam_type"):
-        if payload["exam_type"] not in EXAM_TYPES:
-            return jsonify({"error": "Invalid exam type."}), 400
-        exam.exam_type = payload["exam_type"]
-    if payload.get("duration_minutes") is not None:
-        duration = int(payload["duration_minutes"])
-        if duration < 1:
-            return jsonify({"error": "duration_minutes must be at least 1."}), 400
-        exam.duration_minutes = duration
-    if payload.get("max_marks") is not None:
-        max_marks = int(payload["max_marks"])
-        if max_marks < 1:
-            return jsonify({"error": "max_marks must be at least 1."}), 400
-        exam.max_marks = max_marks
-    if "instructions" in payload:
-        exam.instructions = str(payload["instructions"]).strip()
-    for field in ("slot_creation_start", "slot_creation_end", "booking_start", "booking_end"):
-        if field in payload:
-            setattr(exam, field, parse_datetime(payload.get(field)))
-    if payload.get("status"):
-        if payload["status"] not in EXAM_STATUSES:
-            return jsonify({"error": "Invalid examination status."}), 400
-        exam.status = payload["status"]
+    payload = request.get_json(silent=True)
+    if not isinstance(payload, dict):
+        return jsonify({"error": "Expected a JSON object."}), 400
+    fields, error = validate_exam_fields(payload, exam)
+    if error:
+        return jsonify({"error": error}), 400
+    for key, value in fields.items():
+        setattr(exam, key, value)
     db.session.commit()
     return jsonify({"message": "Examination updated.", "examination": exam.to_dict()})
 
@@ -647,25 +679,34 @@ def list_bookings():
     return jsonify({"bookings": [b.to_dict(include_evaluation=True, results_visible=True) for b in bookings]})
 
 
+def move_booking(booking_id, *, require_different_examiner=False):
+    booking = Booking.query.get_or_404(booking_id)
+    payload = request.get_json(silent=True)
+    if not isinstance(payload, dict):
+        return jsonify({"error": "Expected a JSON object."}), 400
+    slot_id = payload.get("slot_id")
+    slot = db.session.get(ExamSlot, slot_id) if type(slot_id) is int or isinstance(slot_id, str) else None
+    if not slot:
+        return jsonify({"error": "Target slot not found."}), 404
+    updated, error = move_booking_to_slot(
+        booking, slot, require_different_examiner=require_different_examiner
+    )
+    if error:
+        return jsonify({"error": error}), 400
+    message = "Examiner reassigned." if require_different_examiner else "Booking rescheduled."
+    return jsonify({"message": message, "booking": updated.to_dict()})
+
+
 @admin_bp.post("/bookings/<int:booking_id>/reschedule")
 @roles_required("admin")
 def reschedule(booking_id):
-    booking = Booking.query.get_or_404(booking_id)
-    payload = request.get_json(silent=True) or {}
-    slot = ExamSlot.query.get(payload.get("slot_id"))
-    if not slot:
-        return jsonify({"error": "Target slot not found."}), 404
-    updated, error = move_booking_to_slot(booking, slot)
-    if error:
-        return jsonify({"error": error}), 400
-    return jsonify({"message": "Booking rescheduled.", "booking": updated.to_dict()})
+    return move_booking(booking_id)
 
 
 @admin_bp.post("/bookings/<int:booking_id>/reassign")
 @roles_required("admin")
 def reassign(booking_id):
-    # Reassign by moving the student to another examiner's slot of the same exam.
-    return reschedule(booking_id)
+    return move_booking(booking_id, require_different_examiner=True)
 
 
 @admin_bp.get("/search")

@@ -31,7 +31,7 @@
             <td>
               <button
                 class="btn btn-sm btn-primary"
-                :disabled="!detail.booking_open || slot.status !== 'available' || detail.my_booking"
+                :disabled="!detail.booking_open || slot.status !== 'available' || detail.my_booking || slotHasStarted(slot)"
                 @click="book(slot.id)"
               >
                 Book
@@ -57,6 +57,9 @@ export default {
     this.load();
   },
   methods: {
+    slotHasStarted(slot) {
+      return Boolean(slot.starts_at) && Date.parse(slot.starts_at) <= Date.now();
+    },
     async load() {
       try {
         this.detail = await api("/api/student/examinations/" + this.$route.params.id);
