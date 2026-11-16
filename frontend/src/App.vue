@@ -3,7 +3,7 @@
     <AppNavbar />
     <main
       class="container py-3 py-md-4"
-      :class="{ 'flex-grow-1 d-flex flex-column justify-content-center': ['/login', '/admin'].includes($route.matched[0]?.path) }"
+      :class="{ 'flex-grow-1 d-flex flex-column justify-content-center': $route.matched[0]?.path === '/login' }"
     >
       <router-view />
     </main>
