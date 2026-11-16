@@ -61,6 +61,11 @@ export default {
   data() {
     return { user: getUser() };
   },
+  watch: {
+    $route() {
+      this.user = getUser();
+    },
+  },
   computed: {
     homePath() {
       if (!this.user) return "/login";
