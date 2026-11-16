@@ -1,23 +1,41 @@
 <template>
   <div>
-    <h2 class="mb-4">Admin Dashboard</h2>
+    <header class="dashboard-header rounded-4 p-4 p-lg-5 mb-4">
+      <div class="d-flex flex-wrap justify-content-between align-items-center gap-3">
+        <h1 class="h2 fw-semibold mb-0">Admin Dashboard</h1>
+        <div class="d-flex flex-wrap gap-2">
+          <router-link class="btn btn-light" to="/admin/exams">Examinations</router-link>
+          <router-link class="btn btn-outline-light" to="/admin/bookings">Bookings</router-link>
+        </div>
+      </div>
+    </header>
     <AlertBox :text="error" />
     <div class="row g-3 mb-4">
-      <div class="col-md-2" v-for="(value, key) in totals" :key="key">
-        <div class="card h-100">
-          <div class="card-body">
-            <div class="text-muted text-capitalize">{{ key }}</div>
-            <div class="fs-3">{{ value }}</div>
+      <div class="col-6 col-md-4 col-xl-2" v-for="(value, key) in totals" :key="key">
+        <div class="card h-100 shadow-sm">
+          <div class="card-body py-3 py-md-4">
+            <div class="small text-body-secondary text-capitalize">{{ key }}</div>
+            <div class="fs-2 fw-semibold lh-sm mt-1">{{ value }}</div>
           </div>
         </div>
       </div>
     </div>
-    <div class="row">
+    <div class="row g-3">
       <div class="col-md-6">
-        <canvas ref="typeChart"></canvas>
+        <section class="card card-body shadow-sm h-100" aria-labelledby="exam-type-heading">
+          <h2 id="exam-type-heading" class="h6 mb-3">Examinations by type</h2>
+          <div class="position-relative">
+            <canvas ref="typeChart" role="img" aria-label="Examinations by type"></canvas>
+          </div>
+        </section>
       </div>
       <div class="col-md-6">
-        <canvas ref="statusChart"></canvas>
+        <section class="card card-body shadow-sm h-100" aria-labelledby="exam-status-heading">
+          <h2 id="exam-status-heading" class="h6 mb-3">Examinations by status</h2>
+          <div class="position-relative">
+            <canvas ref="statusChart" role="img" aria-label="Examinations by status"></canvas>
+          </div>
+        </section>
       </div>
     </div>
   </div>
@@ -73,3 +91,10 @@ export default {
   },
 };
 </script>
+
+<style scoped>
+.dashboard-header {
+  background: linear-gradient(115deg, #14283f, #1d4667);
+  color: #fff;
+}
+</style>

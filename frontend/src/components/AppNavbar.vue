@@ -1,8 +1,16 @@
 <template>
-  <nav class="navbar navbar-expand-lg navbar-dark bg-primary">
+  <nav class="navbar navbar-expand-xl navbar-dark bg-dark shadow-sm" aria-label="Main navigation">
     <div class="container">
-      <router-link class="navbar-brand" :to="homePath">EMP</router-link>
-      <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#mainNav">
+      <router-link class="navbar-brand fw-semibold" :to="homePath">EMP</router-link>
+      <button
+        class="navbar-toggler"
+        type="button"
+        data-bs-toggle="collapse"
+        data-bs-target="#mainNav"
+        aria-controls="mainNav"
+        aria-expanded="false"
+        aria-label="Toggle navigation"
+      >
         <span class="navbar-toggler-icon"></span>
       </button>
       <div class="collapse navbar-collapse" id="mainNav">
@@ -27,7 +35,7 @@
           <li class="nav-item"><router-link class="nav-link" to="/admin/search">Search</router-link></li>
           <li class="nav-item"><router-link class="nav-link" to="/admin/jobs">Jobs</router-link></li>
         </ul>
-        <ul class="navbar-nav ms-auto">
+        <ul class="navbar-nav ms-auto align-items-xl-center gap-2">
           <li class="nav-item" v-if="!user">
             <router-link class="nav-link" to="/login">Login</router-link>
           </li>
@@ -35,7 +43,7 @@
             <router-link class="nav-link" to="/register">Register</router-link>
           </li>
           <li class="nav-item" v-if="user">
-            <span class="navbar-text text-white me-2">{{ user.full_name }} ({{ user.role }})</span>
+            <span class="navbar-text text-white small">{{ user.full_name }} ({{ user.role }})</span>
           </li>
           <li class="nav-item" v-if="user">
             <button class="btn btn-outline-light btn-sm" @click="logout">Logout</button>
@@ -75,3 +83,26 @@ export default {
   },
 };
 </script>
+
+<style scoped>
+.nav-link {
+  color: #dee2e6;
+}
+
+.nav-link:hover,
+.nav-link:focus,
+.nav-link.router-link-exact-active {
+  color: #fff;
+}
+
+.nav-link.router-link-exact-active {
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 0.3em;
+}
+
+.navbar :focus-visible {
+  outline: 2px solid #93c5fd;
+  outline-offset: 2px;
+}
+</style>

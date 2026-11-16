@@ -1,34 +1,53 @@
 <template>
   <div v-if="detail.examination">
-    <h2>{{ detail.examination.name }}</h2>
-    <p>{{ detail.examination.instructions }}</p>
-    <p>
-      Duration: {{ detail.examination.duration_minutes }} min · Max marks: {{ detail.examination.max_marks }} ·
-      Booking: {{ detail.booking_open ? "Open" : "Closed" }}
-    </p>
+    <header class="mb-4">
+      <h1 class="h2">{{ detail.examination.name }}</h1>
+      <p class="text-body-secondary mb-2">{{ detail.examination.instructions }}</p>
+      <div class="d-flex flex-wrap align-items-center gap-2 small">
+        <span>Duration: {{ detail.examination.duration_minutes }} min</span>
+        <span>Max marks: {{ detail.examination.max_marks }}</span>
+        <span class="badge" :class="detail.booking_open ? 'text-bg-success' : 'text-bg-secondary'">
+          Booking: {{ detail.booking_open ? "Open" : "Closed" }}
+        </span>
+      </div>
+    </header>
     <AlertBox :text="message" :type="ok ? 'success' : 'danger'" />
-    <div v-if="detail.my_booking" class="alert alert-info">
-      You are booked on {{ detail.my_booking.slot.display_date }} at {{ detail.my_booking.slot.display_start_time }} IST.
-      <button v-if="detail.can_cancel" class="btn btn-sm btn-outline-danger ms-2" @click="cancel">Cancel booking</button>
-    </div>
-    <div class="table-responsive">
-      <table class="table">
-        <thead>
+    <section v-if="detail.my_booking" class="alert alert-primary d-flex flex-wrap align-items-center justify-content-between gap-3 mb-4">
+      <div>
+        <h2 class="h6 mb-1">Your booking</h2>
+        <p class="mb-0 fw-semibold">
+          {{ detail.my_booking.slot.display_date }} at {{ detail.my_booking.slot.display_start_time }} IST
+        </p>
+        <p v-if="detail.my_booking.slot.examiner" class="mb-0 small">
+          Examiner: {{ detail.my_booking.slot.examiner.full_name }}
+        </p>
+      </div>
+      <button v-if="detail.can_cancel" class="btn btn-sm btn-outline-danger" @click="cancel">Cancel booking</button>
+    </section>
+    <h2 id="exam-slots" class="h5">Exam slots</h2>
+    <div class="table-responsive bg-white border rounded" tabindex="0" role="region" aria-labelledby="exam-slots">
+      <table class="table align-middle mb-0">
+        <thead class="table-light">
           <tr>
             <th>Date</th>
             <th>Time</th>
             <th>Examiner</th>
             <th>Seats</th>
-            <th></th>
+            <th class="text-end">Action</th>
           </tr>
         </thead>
         <tbody>
           <tr v-for="slot in detail.slots" :key="slot.id">
-            <td>{{ slot.display_date }}</td>
+            <td class="text-nowrap">{{ slot.display_date }}</td>
             <td>{{ slot.display_start_time }} - {{ slot.display_end_time }} IST<span v-if="slot.display_end_date !== slot.display_date"> (ends {{ slot.display_end_date }})</span></td>
             <td>{{ slot.examiner ? slot.examiner.full_name : "" }}</td>
-            <td>{{ slot.available_seats }} / {{ slot.max_capacity }} ({{ slot.status }})</td>
             <td>
+              <span class="text-nowrap">{{ slot.available_seats }} / {{ slot.max_capacity }}</span>
+              <span class="badge text-capitalize ms-1" :class="slot.status === 'available' ? 'text-bg-success' : 'text-bg-secondary'">
+                {{ slot.status }}
+              </span>
+            </td>
+            <td class="text-end">
               <button
                 class="btn btn-sm btn-primary"
                 :disabled="!detail.booking_open || slot.status !== 'available' || detail.my_booking || slotHasStarted(slot)"

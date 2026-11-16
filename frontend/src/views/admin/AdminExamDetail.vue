@@ -1,122 +1,334 @@
 <template>
   <div v-if="exam">
-    <h2>{{ exam.name }}</h2>
+    <header class="card shadow-sm mb-4">
+      <div class="card-body p-3 p-md-4">
+        <router-link to="/admin/exams" class="small d-inline-block mb-3">Back to examinations</router-link>
+        <div class="d-flex flex-column flex-xl-row justify-content-between align-items-xl-center gap-3">
+          <div>
+            <h1 class="h2 fw-semibold text-break mb-2">{{ exam.name }}</h1>
+            <span class="badge bg-primary-subtle text-primary-emphasis text-capitalize">
+              {{ exam.status.replaceAll("_", " ") }}
+            </span>
+          </div>
+          <div>
+            <label for="exam-status" class="form-label small fw-semibold">Change status</label>
+            <div class="d-flex flex-wrap gap-2">
+              <select
+                id="exam-status"
+                v-model="status"
+                class="form-select w-auto"
+                :disabled="busy || exam.results_published"
+              >
+                <option value="draft">Draft</option>
+                <option value="slot_creation">Slot creation</option>
+                <option value="booking_open">Booking open</option>
+                <option value="closed">Closed</option>
+                <option value="completed">Completed</option>
+              </select>
+              <button
+                class="btn btn-primary"
+                :disabled="busy || exam.results_published"
+                @click="setStatus"
+              >Update status</button>
+              <button
+                class="btn btn-success"
+                :disabled="busy || exam.results_published"
+                @click="publish"
+              >{{ exam.results_published ? 'Results published' : 'Publish results' }}</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </header>
     <AlertBox :text="message" :type="ok ? 'success' : 'danger'" />
 
-    <section class="card card-body mb-3">
-      <h5>Examination details and timelines</h5>
-      <p class="small text-muted">
-        Scheduling times below are entered in IST (Asia/Kolkata).
-        The application converts them to UTC for storage.
-        Leave a time blank to remove that boundary.
-      </p>
+    <div class="row g-4 align-items-start">
+      <div class="col-xl-7">
+        <section class="card card-body shadow-sm p-3 p-md-4">
+          <h2 class="h5 mb-3">Examination details and timelines</h2>
+          <p class="small text-muted">
+            Scheduling times below are entered in IST (Asia/Kolkata).
+            The application converts them to UTC for storage.
+            Leave a time blank to remove that boundary.
+          </p>
 
-      <p v-if="exam.results_published" class="text-muted">
-        Published examination details are locked.
-      </p>
+          <p v-if="exam.results_published" class="text-muted">
+            Published examination details are locked.
+          </p>
 
-      <form @submit.prevent="saveDetails">
-        <fieldset :disabled="busy || exam.results_published">
-          <div class="row g-2 mb-3">
-            <div class="col-md-5">
-              <label class="form-label">Examination name</label>
-              <input
-                v-model="editForm.name"
-                class="form-control"
-                required
-              />
+          <form @submit.prevent="saveDetails">
+            <fieldset :disabled="busy || exam.results_published">
+              <div class="row g-2 mb-3">
+                <div class="col-sm-7">
+                  <label class="form-label" for="exam-name">Examination name</label>
+                  <input
+                    id="exam-name"
+                    v-model="editForm.name"
+                    class="form-control"
+                    required
+                  />
+                </div>
+                <div class="col-sm-5">
+                  <label class="form-label" for="exam-type">Examination type</label>
+                  <select id="exam-type" v-model="editForm.exam_type" class="form-select">
+                    <option value="viva">Viva</option>
+                    <option value="practical">Practical</option>
+                    <option value="project_demo">Project Demo</option>
+                    <option value="assessment">Assessment</option>
+                  </select>
+                </div>
+                <div class="col-6">
+                  <label class="form-label" for="exam-duration-minutes">Duration (minutes)</label>
+                  <input
+                    id="exam-duration-minutes"
+                    v-model.number="editForm.duration_minutes"
+                    type="number"
+                    min="1"
+                    step="1"
+                    class="form-control"
+                    required
+                  />
+                </div>
+                <div class="col-6">
+                  <label class="form-label" for="exam-max-marks">Maximum marks</label>
+                  <input
+                    id="exam-max-marks"
+                    v-model.number="editForm.max_marks"
+                    type="number"
+                    min="1"
+                    step="1"
+                    class="form-control"
+                    required
+                  />
+                </div>
+              </div>
+
+              <div class="mb-3">
+                <label class="form-label" for="exam-instructions">Instructions</label>
+                <textarea
+                  id="exam-instructions"
+                  v-model="editForm.instructions"
+                  class="form-control"
+                  rows="2"
+                ></textarea>
+              </div>
+
+              <h3 class="h6 border-top pt-3">Examiner slot creation window (IST)</h3>
+              <div class="row g-2 mb-3">
+                <div class="col-xxl-6">
+                  <label class="form-label" for="exam-slot-creation-start">Slot creation starts</label>
+                  <input
+                    id="exam-slot-creation-start"
+                    v-model="editForm.slot_creation_start"
+                    type="datetime-local"
+                    class="form-control"
+                  />
+                </div>
+                <div class="col-xxl-6">
+                  <label class="form-label" for="exam-slot-creation-end">Slot creation ends</label>
+                  <input
+                    id="exam-slot-creation-end"
+                    v-model="editForm.slot_creation_end"
+                    type="datetime-local"
+                    class="form-control"
+                  />
+                </div>
+              </div>
+
+              <h3 class="h6 border-top pt-3">Student booking window (IST)</h3>
+              <div class="row g-2 mb-3">
+                <div class="col-xxl-6">
+                  <label class="form-label" for="exam-booking-start">Booking starts</label>
+                  <input
+                    id="exam-booking-start"
+                    v-model="editForm.booking_start"
+                    type="datetime-local"
+                    class="form-control"
+                  />
+                </div>
+                <div class="col-xxl-6">
+                  <label class="form-label" for="exam-booking-end">Booking ends</label>
+                  <input
+                    id="exam-booking-end"
+                    v-model="editForm.booking_end"
+                    type="datetime-local"
+                    class="form-control"
+                  />
+                </div>
+              </div>
+
+              <button class="btn btn-primary" type="submit">
+                Save examination details
+              </button>
+            </fieldset>
+          </form>
+        </section>
+      </div>
+      <div class="col-xl-5 d-grid gap-4">
+        <section class="card card-body shadow-sm p-3 p-md-4">
+          <h2 id="exam-rubrics" class="h5 mb-3">Examination rubrics</h2>
+          <p v-if="exam.results_published" class="text-muted">
+            Published examination rubrics cannot be modified.
+          </p>
+
+          <form class="row g-2 mb-3" @submit.prevent="addRubric">
+            <div class="col-sm-7">
+              <input v-model="rubric.criterion_name"
+                     class="form-control" placeholder="Criterion" aria-label="Criterion"
+                     required :disabled="busy || exam.results_published" />
             </div>
-            <div class="col-md-3">
-              <label class="form-label">Examination type</label>
-              <select v-model="editForm.exam_type" class="form-select">
-                <option value="viva">Viva</option>
-                <option value="practical">Practical</option>
-                <option value="project_demo">Project Demo</option>
-                <option value="assessment">Assessment</option>
+            <div class="col-sm-5">
+              <input v-model.number="rubric.max_marks" type="number"
+                     min="1" step="1" class="form-control"
+                     placeholder="Maximum marks" aria-label="Maximum marks"
+                     required :disabled="busy || exam.results_published" />
+            </div>
+            <div class="col-12">
+              <button class="btn btn-outline-primary"
+                      :disabled="busy || exam.results_published">
+                Add rubric
+              </button>
+            </div>
+          </form>
+
+          <div class="table-responsive" tabindex="0" role="region" aria-labelledby="exam-rubrics">
+            <table class="table table-sm align-middle">
+              <thead>
+                <tr>
+                  <th>Criterion</th>
+                  <th>Max marks</th>
+                  <th>Weightage</th>
+                  <th>Description</th>
+                  <th>Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="r in rubrics" :key="r.id">
+                  <td>{{ r.criterion_name }}</td>
+                  <td>{{ r.max_marks }}</td>
+                  <td>{{ r.weightage }}</td>
+                  <td>{{ r.description }}</td>
+                  <td>
+                    <button type="button"
+                            class="btn btn-sm btn-outline-primary me-1 mb-1"
+                            :disabled="busy || exam.results_published"
+                            @click="startRubricEdit(r)">Edit</button>
+                    <button type="button"
+                            class="btn btn-sm btn-outline-danger"
+                            :disabled="busy || exam.results_published"
+                            @click="deleteRubric(r)">Delete</button>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+
+          <form v-if="editingRubricId !== null"
+                class="card card-body"
+                @submit.prevent="saveRubricEdit">
+            <h6>Edit rubric</h6>
+            <fieldset :disabled="busy || exam.results_published">
+              <div class="row g-2 mb-3">
+                <div class="col-md-5">
+                  <label class="form-label">Criterion</label>
+                  <input v-model="rubricEdit.criterion_name"
+                         class="form-control" required />
+                </div>
+                <div class="col-md-3">
+                  <label class="form-label">Maximum marks</label>
+                  <input v-model.number="rubricEdit.max_marks"
+                         type="number" min="1" step="1"
+                         class="form-control" required />
+                </div>
+                <div class="col-md-4">
+                  <label class="form-label">Weightage</label>
+                  <input v-model.number="rubricEdit.weightage"
+                         type="number" min="0.01" step="any"
+                         class="form-control" required />
+                </div>
+              </div>
+
+              <div class="mb-3">
+                <label class="form-label">Description</label>
+                <textarea v-model="rubricEdit.description"
+                          class="form-control"></textarea>
+              </div>
+
+              <div class="d-flex gap-2">
+                <button type="submit" class="btn btn-primary">
+                  Save rubric
+                </button>
+                <button type="button"
+                        class="btn btn-outline-secondary"
+                        @click="cancelRubricEdit">Cancel</button>
+              </div>
+            </fieldset>
+          </form>
+        </section>
+        <section class="card card-body shadow-sm p-3 p-md-4">
+          <h2 class="h5 mb-3">Examiner assignments</h2>
+
+          <p v-if="exam.results_published" class="small text-muted">
+            Published examination assignments are locked.
+          </p>
+          <p class="small text-muted">
+            Removing an assignment does not delete or reassign
+            existing examination slots or student bookings.
+            Review those records before removing an examiner.
+          </p>
+
+          <form class="row g-2 mb-3" @submit.prevent="assign">
+            <div class="col-12">
+              <select
+                v-model="examinerId"
+                aria-label="Select examiner"
+                class="form-select"
+                required
+                :disabled="busy || exam.results_published"
+              >
+                <option value="">Select examiner</option>
+                <option
+                  v-for="e in examiners"
+                  :key="e.id"
+                  :value="e.id"
+                >{{ e.full_name }}</option>
               </select>
             </div>
-            <div class="col-md-2">
-              <label class="form-label">Duration (minutes)</label>
-              <input
-                v-model.number="editForm.duration_minutes"
-                type="number"
-                min="1"
-                step="1"
-                class="form-control"
-                required
-              />
+            <div class="col-12">
+              <button
+                class="btn btn-outline-primary"
+                :disabled="busy || exam.results_published"
+              >Assign</button>
             </div>
-            <div class="col-md-2">
-              <label class="form-label">Maximum marks</label>
-              <input
-                v-model.number="editForm.max_marks"
-                type="number"
-                min="1"
-                step="1"
-                class="form-control"
-                required
-              />
-            </div>
-          </div>
+          </form>
 
-          <div class="mb-3">
-            <label class="form-label">Instructions</label>
-            <textarea
-              v-model="editForm.instructions"
-              class="form-control"
-              rows="2"
-            ></textarea>
-          </div>
+          <ul class="list-group">
+            <li
+              v-for="a in assignments"
+              :key="a.id"
+              class="list-group-item d-flex align-items-center justify-content-between gap-2"
+            >
+              <span>
+                {{ a.examiner ? a.examiner.full_name : 'Examiner #' + a.examiner_id }}
+              </span>
+              <button
+                type="button"
+                class="btn btn-sm btn-outline-danger"
+                :disabled="busy || exam.results_published"
+                @click="removeAssignment(a)"
+              >Remove</button>
+            </li>
+            <li
+              v-if="assignments.length === 0"
+              class="list-group-item text-muted"
+            >No examiners assigned.</li>
+          </ul>
+        </section>
+      </div>
+    </div>
 
-          <h6>Examiner slot creation window (IST)</h6>
-          <div class="row g-2 mb-3">
-            <div class="col-md-6">
-              <label class="form-label">Slot creation starts</label>
-              <input
-                v-model="editForm.slot_creation_start"
-                type="datetime-local"
-                class="form-control"
-              />
-            </div>
-            <div class="col-md-6">
-              <label class="form-label">Slot creation ends</label>
-              <input
-                v-model="editForm.slot_creation_end"
-                type="datetime-local"
-                class="form-control"
-              />
-            </div>
-          </div>
-
-          <h6>Student booking window (IST)</h6>
-          <div class="row g-2 mb-3">
-            <div class="col-md-6">
-              <label class="form-label">Booking starts</label>
-              <input
-                v-model="editForm.booking_start"
-                type="datetime-local"
-                class="form-control"
-              />
-            </div>
-            <div class="col-md-6">
-              <label class="form-label">Booking ends</label>
-              <input
-                v-model="editForm.booking_end"
-                type="datetime-local"
-                class="form-control"
-              />
-            </div>
-          </div>
-
-          <button class="btn btn-primary" type="submit">
-            Save examination details
-          </button>
-        </fieldset>
-      </form>
-    </section>
-
-    <section class="mb-3">
-      <h5>Delete examination</h5>
+    <section class="card card-body border-danger-subtle p-3 p-md-4 mt-4">
+      <h2 class="h5">Delete examination</h2>
       <p class="small text-muted">
         Deletion is blocked by the backend if any booking
         history exists. Published examinations are locked
@@ -124,194 +336,10 @@
       </p>
       <button
         type="button"
-        class="btn btn-outline-danger"
+        class="btn btn-outline-danger align-self-start"
         :disabled="busy || exam.results_published"
         @click="deleteExam"
       >Delete examination</button>
-    </section>
-    <div class="mb-3">
-      <label class="form-label">Status</label>
-      <div class="d-flex gap-2">
-        <select
-          v-model="status"
-          class="form-select w-auto"
-          :disabled="busy || exam.results_published"
-        >
-          <option value="draft">draft</option>
-          <option value="slot_creation">slot_creation</option>
-          <option value="booking_open">booking_open</option>
-          <option value="closed">closed</option>
-          <option value="completed">completed</option>
-        </select>
-        <button
-          class="btn btn-primary"
-          :disabled="busy || exam.results_published"
-          @click="setStatus"
-        >Update status</button>
-        <button
-          class="btn btn-success"
-          :disabled="busy || exam.results_published"
-          @click="publish"
-        >{{ exam.results_published ? 'Results published' : 'Publish results' }}</button>
-      </div>
-    </div>
-    <section class="mb-4">
-      <h5>Examination rubrics</h5>
-      <p v-if="exam.results_published" class="text-muted">
-        Published examination rubrics cannot be modified.
-      </p>
-
-      <form class="row g-2 mb-3" @submit.prevent="addRubric">
-        <div class="col-md-5">
-          <input v-model="rubric.criterion_name"
-                 class="form-control" placeholder="Criterion"
-                 required :disabled="busy || exam.results_published" />
-        </div>
-        <div class="col-md-3">
-          <input v-model.number="rubric.max_marks" type="number"
-                 min="1" step="1" class="form-control"
-                 placeholder="Maximum marks"
-                 required :disabled="busy || exam.results_published" />
-        </div>
-        <div class="col-md-2">
-          <button class="btn btn-outline-primary"
-                  :disabled="busy || exam.results_published">
-            Add rubric
-          </button>
-        </div>
-      </form>
-
-      <div class="table-responsive">
-        <table class="table table-sm align-middle">
-          <thead>
-            <tr>
-              <th>Criterion</th>
-              <th>Max marks</th>
-              <th>Weightage</th>
-              <th>Description</th>
-              <th>Actions</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr v-for="r in rubrics" :key="r.id">
-              <td>{{ r.criterion_name }}</td>
-              <td>{{ r.max_marks }}</td>
-              <td>{{ r.weightage }}</td>
-              <td>{{ r.description }}</td>
-              <td>
-                <button type="button"
-                        class="btn btn-sm btn-outline-primary me-2"
-                        :disabled="busy || exam.results_published"
-                        @click="startRubricEdit(r)">Edit</button>
-                <button type="button"
-                        class="btn btn-sm btn-outline-danger"
-                        :disabled="busy || exam.results_published"
-                        @click="deleteRubric(r)">Delete</button>
-              </td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-
-      <form v-if="editingRubricId !== null"
-            class="card card-body"
-            @submit.prevent="saveRubricEdit">
-        <h6>Edit rubric</h6>
-        <fieldset :disabled="busy || exam.results_published">
-          <div class="row g-2 mb-3">
-            <div class="col-md-5">
-              <label class="form-label">Criterion</label>
-              <input v-model="rubricEdit.criterion_name"
-                     class="form-control" required />
-            </div>
-            <div class="col-md-3">
-              <label class="form-label">Maximum marks</label>
-              <input v-model.number="rubricEdit.max_marks"
-                     type="number" min="1" step="1"
-                     class="form-control" required />
-            </div>
-            <div class="col-md-4">
-              <label class="form-label">Weightage</label>
-              <input v-model.number="rubricEdit.weightage"
-                     type="number" min="0.01" step="any"
-                     class="form-control" required />
-            </div>
-          </div>
-
-          <div class="mb-3">
-            <label class="form-label">Description</label>
-            <textarea v-model="rubricEdit.description"
-                      class="form-control"></textarea>
-          </div>
-
-          <div class="d-flex gap-2">
-            <button type="submit" class="btn btn-primary">
-              Save rubric
-            </button>
-            <button type="button"
-                    class="btn btn-outline-secondary"
-                    @click="cancelRubricEdit">Cancel</button>
-          </div>
-        </fieldset>
-      </form>
-    </section>
-    <section class="mb-4">
-      <h5>Examiner assignments</h5>
-
-      <p v-if="exam.results_published" class="small text-muted">
-        Published examination assignments are locked.
-      </p>
-      <p class="small text-muted">
-        Removing an assignment does not delete or reassign
-        existing examination slots or student bookings.
-        Review those records before removing an examiner.
-      </p>
-
-      <form class="row g-2 mb-3" @submit.prevent="assign">
-        <div class="col-md-6">
-          <select
-            v-model="examinerId"
-            class="form-select"
-            required
-            :disabled="busy || exam.results_published"
-          >
-            <option value="">Select examiner</option>
-            <option
-              v-for="e in examiners"
-              :key="e.id"
-              :value="e.id"
-            >{{ e.full_name }}</option>
-          </select>
-        </div>
-        <div class="col-md-2">
-          <button
-            class="btn btn-outline-primary"
-            :disabled="busy || exam.results_published"
-          >Assign</button>
-        </div>
-      </form>
-
-      <ul class="list-group">
-        <li
-          v-for="a in assignments"
-          :key="a.id"
-          class="list-group-item d-flex align-items-center justify-content-between gap-2"
-        >
-          <span>
-            {{ a.examiner ? a.examiner.full_name : 'Examiner #' + a.examiner_id }}
-          </span>
-          <button
-            type="button"
-            class="btn btn-sm btn-outline-danger"
-            :disabled="busy || exam.results_published"
-            @click="removeAssignment(a)"
-          >Remove</button>
-        </li>
-        <li
-          v-if="assignments.length === 0"
-          class="list-group-item text-muted"
-        >No examiners assigned.</li>
-      </ul>
     </section>
   </div>
 </template>

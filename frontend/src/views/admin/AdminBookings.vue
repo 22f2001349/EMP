@@ -1,28 +1,30 @@
 <template>
   <div>
-    <h2>Bookings and slots</h2>
+    <h1 class="h2 mb-3">Bookings and slots</h1>
     <AlertBox :text="message" :type="ok ? 'success' : 'danger'" />
-    <h5>Slots</h5>
-    <table class="table table-sm">
-      <thead><tr><th>ID</th><th>Exam</th><th>Examiner</th><th>Date</th><th>Seats</th><th>Status</th><th>Actions</th></tr></thead>
-      <tbody>
-        <tr v-for="s in slots" :key="s.id">
-          <td>{{ s.id }}</td>
-          <td>{{ s.examination ? s.examination.name : "" }}</td>
-          <td>{{ s.examiner ? s.examiner.full_name : "" }}</td>
-          <td>{{ s.display_date }} {{ s.display_start_time }} IST</td>
-          <td>{{ s.available_seats }}/{{ s.max_capacity }}</td>
-          <td>{{ s.status }}</td>
-          <td>
-            <button v-if="s.can_manage" class="btn btn-sm btn-outline-secondary me-2" type="button"
-              :disabled="busy" @click="startSlotEdit(s)">Edit</button>
-            <button v-if="s.can_manage && s.available_seats === s.max_capacity"
-              class="btn btn-sm btn-outline-danger" type="button"
-              :disabled="busy" @click="cancelSlot(s)">Cancel slot</button>
-          </td>
-        </tr>
-      </tbody>
-    </table>
+    <h2 id="admin-slots" class="h5">Slots</h2>
+    <div class="table-responsive bg-white border rounded mb-4" tabindex="0" role="region" aria-labelledby="admin-slots">
+      <table class="table table-sm align-middle mb-0">
+        <thead class="table-light"><tr><th>ID</th><th>Exam</th><th>Examiner</th><th>Date</th><th>Seats</th><th>Status</th><th>Actions</th></tr></thead>
+        <tbody>
+          <tr v-for="s in slots" :key="s.id">
+            <td>{{ s.id }}</td>
+            <td>{{ s.examination ? s.examination.name : "" }}</td>
+            <td>{{ s.examiner ? s.examiner.full_name : "" }}</td>
+            <td>{{ s.display_date }} {{ s.display_start_time }} IST</td>
+            <td>{{ s.available_seats }}/{{ s.max_capacity }}</td>
+            <td>{{ s.status }}</td>
+            <td>
+              <button v-if="s.can_manage" class="btn btn-sm btn-outline-secondary me-2" type="button"
+                :disabled="busy" @click="startSlotEdit(s)">Edit</button>
+              <button v-if="s.can_manage && s.available_seats === s.max_capacity"
+                class="btn btn-sm btn-outline-danger" type="button"
+                :disabled="busy" @click="cancelSlot(s)">Cancel slot</button>
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
     <form v-if="editingSlot" class="card card-body mb-4" @submit.prevent="saveSlot">
       <h6>Edit slot #{{ editingSlot.id }} ({{ editingSlot.timezone_name }})</h6>
       <fieldset :disabled="busy" class="row g-2">
@@ -47,68 +49,71 @@
         </div>
       </fieldset>
     </form>
-    <h5>Bookings</h5>
-    <table class="table table-sm">
-      <thead><tr><th>ID</th><th>Student</th><th>Slot</th><th>Status</th><th>Reschedule</th><th>Reassign examiner</th></tr></thead>
-      <tbody>
-        <tr v-for="b in bookings" :key="b.id">
-          <td>{{ b.id }}</td>
-          <td>{{ b.student ? b.student.full_name : "" }}</td>
-          <td>{{ b.slot_id }}</td>
-          <td>{{ b.status }}</td>
-          <td>
-            <form class="d-flex gap-1" @submit.prevent="reschedule(b)">
-              <input
-                v-model="targets[b.id]"
-                class="form-control form-control-sm"
-                placeholder="New slot ID"
-                :disabled="busy || b.status !== 'booked'"
-              />
-              <button
-                class="btn btn-sm btn-outline-primary"
-                :disabled="busy || b.status !== 'booked'"
-              >Move</button>
-            </form>
-          </td>
-          <td>
-            <form
-              class="d-flex gap-1"
-              @submit.prevent="reassign(b)"
-            >
-              <select
-                v-model.number="reassignTargets[b.id]"
-                class="form-select form-select-sm"
-                aria-label="Choose another examiner's available slot"
-                :disabled="busy || eligibleReassignmentSlots(b).length === 0"
-                required
+    <h2 id="admin-bookings" class="h5">Bookings</h2>
+    <div class="table-responsive bg-white border rounded mb-4" tabindex="0" role="region" aria-labelledby="admin-bookings">
+      <table class="table table-sm align-middle mb-0">
+        <thead class="table-light"><tr><th>ID</th><th>Student</th><th>Slot</th><th>Status</th><th>Reschedule</th><th>Reassign examiner</th></tr></thead>
+        <tbody>
+          <tr v-for="b in bookings" :key="b.id">
+            <td>{{ b.id }}</td>
+            <td>{{ b.student ? b.student.full_name : "" }}</td>
+            <td>{{ b.slot_id }}</td>
+            <td>{{ b.status }}</td>
+            <td>
+              <form class="input-group input-group-sm flex-nowrap" @submit.prevent="reschedule(b)">
+                <input
+                  v-model="targets[b.id]"
+                  class="form-control"
+                  placeholder="New slot ID"
+                  aria-label="New slot ID"
+                  :disabled="busy || b.status !== 'booked'"
+                />
+                <button
+                  class="btn btn-outline-primary"
+                  :disabled="busy || b.status !== 'booked'"
+                >Move</button>
+              </form>
+            </td>
+            <td>
+              <form
+                class="d-flex gap-1"
+                @submit.prevent="reassign(b)"
               >
-                <option value="">Choose examiner and slot</option>
-                <option
-                  v-for="s in eligibleReassignmentSlots(b)"
-                  :key="s.id"
-                  :value="s.id"
+                <select
+                  v-model.number="reassignTargets[b.id]"
+                  class="form-select form-select-sm"
+                  aria-label="Choose another examiner's available slot"
+                  :disabled="busy || eligibleReassignmentSlots(b).length === 0"
+                  required
                 >
-                  {{ s.examiner ? s.examiner.full_name : 'Examiner #' + s.examiner_id }}
-                  | Slot #{{ s.id }}
-                  | {{ s.display_date }} {{ s.display_start_time }} IST
-                  | {{ s.available_seats }} seat(s)
-                </option>
-              </select>
-              <button
-                class="btn btn-sm btn-outline-primary"
-                :disabled="busy || eligibleReassignmentSlots(b).length === 0"
-              >Reassign</button>
-            </form>
-            <small
-              v-if="b.status === 'booked' && eligibleReassignmentSlots(b).length === 0"
-              class="text-muted"
-            >
-              No eligible alternative examiner slot.
-            </small>
-          </td>
-        </tr>
-      </tbody>
-    </table>
+                  <option value="">Choose examiner and slot</option>
+                  <option
+                    v-for="s in eligibleReassignmentSlots(b)"
+                    :key="s.id"
+                    :value="s.id"
+                  >
+                    {{ s.examiner ? s.examiner.full_name : 'Examiner #' + s.examiner_id }}
+                    | Slot #{{ s.id }}
+                    | {{ s.display_date }} {{ s.display_start_time }} IST
+                    | {{ s.available_seats }} seat(s)
+                  </option>
+                </select>
+                <button
+                  class="btn btn-sm btn-outline-primary"
+                  :disabled="busy || eligibleReassignmentSlots(b).length === 0"
+                >Reassign</button>
+              </form>
+              <small
+                v-if="b.status === 'booked' && eligibleReassignmentSlots(b).length === 0"
+                class="text-muted"
+              >
+                No eligible alternative examiner slot.
+              </small>
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
   </div>
 </template>
 

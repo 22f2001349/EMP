@@ -1,7 +1,7 @@
 <template>
-  <div>
+  <div class="min-vh-100 bg-body-tertiary">
     <AppNavbar />
-    <main class="container py-4">
+    <main class="container py-3 py-md-4">
       <router-view />
     </main>
   </div>

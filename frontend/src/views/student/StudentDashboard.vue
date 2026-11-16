@@ -1,10 +1,10 @@
 <template>
   <div>
-    <h2 class="mb-4">Student Dashboard</h2>
+    <h1 class="h2 mb-4">Student Dashboard</h1>
     <AlertBox :text="error" />
     <div class="row g-3">
       <div class="col-md-6">
-        <div class="card h-100">
+        <div class="card h-100 shadow-sm">
           <div class="card-body">
             <h5>Available examinations</h5>
             <p v-if="!dashboard.available_examinations.length" class="text-muted">None open for booking.</p>
@@ -18,7 +18,7 @@
         </div>
       </div>
       <div class="col-md-6">
-        <div class="card h-100">
+        <div class="card h-100 shadow-sm">
           <div class="card-body">
             <h5>Upcoming examinations</h5>
             <p v-if="!dashboard.upcoming_examinations.length" class="text-muted">No upcoming slots.</p>
@@ -32,7 +32,7 @@
         </div>
       </div>
       <div class="col-md-6">
-        <div class="card h-100">
+        <div class="card h-100 shadow-sm">
           <div class="card-body">
             <h5>My examination schedule</h5>
             <p v-if="!dashboard.bookings.length" class="text-muted">No active bookings.</p>
@@ -46,7 +46,7 @@
         </div>
       </div>
       <div class="col-md-6">
-        <div class="card h-100">
+        <div class="card h-100 shadow-sm">
           <div class="card-body">
             <h5>Published results</h5>
             <p v-if="!dashboard.published_results.length" class="text-muted">No published results yet.</p>
@@ -60,7 +60,7 @@
       </div>
     </div>
 
-    <div class="card mt-4">
+    <div class="card shadow-sm mt-4">
       <div class="card-body">
         <h5>Export Examination History</h5>
         <p class="text-muted">
