@@ -1,5 +1,5 @@
 <template>
-  <div class="login-panel row g-0 mx-auto mt-lg-5 bg-white border rounded-4 overflow-hidden shadow-sm">
+  <div class="login-panel row g-0 w-100 mx-auto bg-white border rounded-4 overflow-hidden shadow-sm">
     <header class="login-intro col-lg-6 d-flex flex-column justify-content-center p-4 p-md-5">
       <h1 class="display-6 fw-semibold mb-3">Examination Management Portal</h1>
       <p class="mb-0">Schedule exams, manage bookings, and view published results.</p>
